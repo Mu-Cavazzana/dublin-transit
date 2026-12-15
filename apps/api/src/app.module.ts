@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { validateEnv } from './config/env.validation';
+import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
   imports: [
@@ -11,6 +12,7 @@ import { validateEnv } from './config/env.validation';
       envFilePath: [resolve(__dirname, '../../../.env')],
       validate: validateEnv,
     }),
+    PrismaModule,
   ],
 })
 export class AppModule {}
