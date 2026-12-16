@@ -18,7 +18,8 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "gtfs:import": "nest build && node dist/gtfs/import-gtfs.cli.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.7.0",
@@ -45,6 +46,7 @@
     "@types/node": "^24.19.5",
     "@types/supertest": "^7.2.1",
     "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
     "dotenv": "^18.0.10",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
@@ -54,7 +56,8 @@
     "supertest": "^7.3.2",
     "ts-jest": "^29.4.15",
     "typescript": "~6.0.2",
-    "typescript-eslint": "^8.76.0"
+    "typescript-eslint": "^8.76.0",
+    "yazl": "^3.3.1"
   },
   "engines": {
     "node": ">=24"

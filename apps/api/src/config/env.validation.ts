@@ -11,6 +11,10 @@ export const envSchema = z.object({
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   // Optional for now: only the realtime worker (week 2) needs it.
   NTA_API_KEY: z.string().optional(),
+  // Static timetable that matches the NTA GTFS-Realtime feed.
+  GTFS_STATIC_URL: z
+    .url()
+    .default('https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip'),
 });
 
 export type Env = z.infer<typeof envSchema>;

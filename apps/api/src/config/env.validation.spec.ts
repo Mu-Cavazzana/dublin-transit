@@ -11,6 +11,7 @@ describe('validateEnv', () => {
       ...validEnv,
       NODE_ENV: 'development',
       PORT: 3000,
+      GTFS_STATIC_URL: 'https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip',
     });
   });
 
