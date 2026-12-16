@@ -27,7 +27,7 @@ departures counting down, save your favourite stops and get a "time to leave" al
 
 ## Roadmap
 
-The project is built in milestones instead of fixed weeks. Each milestone is a set of small
+Each milestone is a set of small
 pull requests and ends with a working, tested slice of the app. A milestone is done when its
 pull requests are merged and CI is green.
 
