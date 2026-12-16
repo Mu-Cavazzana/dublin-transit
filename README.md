@@ -1,3 +1,116 @@
 # Dublin Transit
 
-Real-time dashboard for Dublin Bus and Luas arrivals.
+[![CI](https://github.com/Mu-Cavazzana/dublin-transit/actions/workflows/ci.yml/badge.svg)](https://github.com/Mu-Cavazzana/dublin-transit/actions/workflows/ci.yml)
+
+A real-time dashboard for Dublin Bus and Luas arrivals. Search a stop, see the next
+departures counting down, save your favourite stops and get a "time to leave" alert.
+
+> **Status:** work in progress. Target for v1.0 is **17 January 2027**.
+
+## Scope of v1.0
+
+| Area     | What it does                                                                                      |
+| -------- | ------------------------------------------------------------------------------------------------- |
+| Data     | Imports the static GTFS timetable (stops, routes, trips, stop times) into PostgreSQL.             |
+| Realtime | A worker polls the NTA GTFS-Realtime feed every minute and caches trip updates in Redis.          |
+| API      | `GET /stops/:id/arrivals` merges the timetable with realtime delays to return the next arrivals.  |
+| Luas     | Next trams per Luas stop from the Luas real-time forecasting API.                                 |
+| Web app  | Next.js PWA with stop search, a map, favourites, a live countdown and a "time to leave" reminder. |
+| Delivery | Docker Compose for local development, GitHub Actions CI, end-to-end tests and deployment to AWS.  |
+
+### Out of scope for v1.0
+
+- Journey planning (A to B routes) and fares.
+- Irish Rail (DART and commuter trains).
+- User accounts: favourites are stored on the device.
+
+## Roadmap
+
+- [ ] **Week 1 (16–22 Dec):** repository, Docker Compose, NestJS base, CI, static GTFS importer.
+- [ ] **Week 2 (23 Dec–3 Jan):** GTFS-Realtime worker with Redis cache, arrivals endpoint, unit tests.
+- [ ] **Week 3 (4–10 Jan):** Next.js frontend (search, map, favourites, countdown) and Luas integration.
+- [ ] **Week 4 (11–17 Jan):** "time to leave" alert, installable PWA, Playwright tests, AWS deploy, v1.0.
+
+## Tech stack
+
+- **Backend:** TypeScript, NestJS, Prisma, PostgreSQL, Redis
+- **Frontend:** Next.js (PWA) _(week 3)_
+- **Tooling:** Docker Compose, Jest, Playwright, ESLint, Prettier, GitHub Actions
+- **Hosting:** AWS _(week 4)_
+
+## Data sources
+
+- **Static GTFS** published by Transport for Ireland, the timetable that matches the realtime feed:
+  `https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip`
+- **GTFS-Realtime** from the National Transport Authority (NTA). Needs a free API key from
+  [developer.nationaltransport.ie](https://developer.nationaltransport.ie).
+- **Luas forecasts** from the Luas real-time API _(to be confirmed in week 3)_.
+
+## Project structure
+
+```text
+.
+├── apps/
+│   └── api/                 # NestJS API
+│       ├── prisma/          # Prisma schema and migrations
+│       ├── src/
+│       │   ├── config/      # Environment validation
+│       │   ├── health/      # GET /health (PostgreSQL and Redis checks)
+│       │   ├── prisma/      # PrismaService
+│       │   └── redis/       # Shared Redis client
+│       └── test/            # End-to-end tests
+├── docker-compose.yml       # PostgreSQL and Redis for local development
+└── .env.example             # Template for the local .env file
+```
+
+## Getting started
+
+### Requirements
+
+- Node.js 24 (see `.nvmrc`)
+- Docker with Docker Compose
+
+### Setup
+
+```bash
+# 1. Create your local environment file and add your NTA API key to it
+cp .env.example .env
+
+# 2. Start PostgreSQL and Redis
+docker compose up -d
+
+# 3. Install dependencies (also generates the Prisma client)
+npm install
+
+# 4. Apply database migrations
+npm run prisma:migrate -w apps/api
+
+# 5. Start the API in watch mode
+npm run start:dev -w apps/api
+```
+
+Check that everything is running:
+
+```bash
+curl http://localhost:3000/health
+```
+
+### Useful scripts
+
+| Command                        | Description                                    |
+| ------------------------------ | ---------------------------------------------- |
+| `npm run lint`                 | Lint all workspaces with ESLint                |
+| `npm run format`               | Format the code with Prettier                  |
+| `npm run typecheck`            | Type-check all workspaces                      |
+| `npm test`                     | Run the unit tests                             |
+| `npm run test:e2e -w apps/api` | Run the API end-to-end tests (needs Docker up) |
+| `npm run build`                | Build all workspaces                           |
+
+## Security
+
+The NTA API key lives only in your local `.env` file, which is ignored by Git.
+Only `.env.example`, with empty values, is committed.
+
+## License
+
+[MIT](LICENSE)
