@@ -1,0 +1,5 @@
+stop_id,stop_code,stop_name,stop_desc,stop_lat,stop_lon,zone_id,stop_url,location_type,parent_station
+8220DB000319,319,O'Connell Street Upper,,53.3522,-6.2610,,,0,
+8220DB000271,271,Trinity College,,53.3449,-6.2589,,,0,
+8250GA00269,,St. Stephen's Green,,53.3391,-6.2612,,,0,
+8250GA00271,,Ranelagh,,53.3262,-6.2562,,,0,

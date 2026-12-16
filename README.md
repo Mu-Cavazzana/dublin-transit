@@ -55,10 +55,11 @@ departures counting down, save your favourite stops and get a "time to leave" al
 │       ├── prisma/          # Prisma schema and migrations
 │       ├── src/
 │       │   ├── config/      # Environment validation
+│       │   ├── gtfs/        # Static GTFS importer (zip streaming, parsers, CLI)
 │       │   ├── health/      # GET /health (PostgreSQL and Redis checks)
 │       │   ├── prisma/      # PrismaService
 │       │   └── redis/       # Shared Redis client
-│       └── test/            # End-to-end tests
+│       └── test/            # End-to-end tests and GTFS fixtures
 ├── docker-compose.yml       # PostgreSQL and Redis for local development
 └── .env.example             # Template for the local .env file
 ```
@@ -95,16 +96,40 @@ Check that everything is running:
 curl http://localhost:3000/health
 ```
 
+### Importing the static timetable
+
+The importer loads stops, routes, trips, stop times and service calendars from a GTFS zip
+into PostgreSQL. It streams each file straight from the zip and inserts rows in batches, so it
+never loads a whole file, such as the multi-million-row `stop_times.txt`, into memory.
+
+```bash
+# Download the latest feed from Transport for Ireland, then import it
+npm run gtfs:import -w apps/api
+
+# Or import a zip you already have
+npm run gtfs:import -w apps/api -- path/to/GTFS_Realtime.zip
+```
+
+How it behaves:
+
+- It checks that all required files are in the zip before touching the database.
+- Each run replaces the previous timetable.
+- Invalid rows are skipped, counted and logged, instead of stopping the import.
+- Every run is recorded in the `gtfs_imports` table with its status and row counts.
+- GTFS times past midnight (such as `25:10:00`) are stored as seconds after the start of
+  the service day.
+
 ### Useful scripts
 
-| Command                        | Description                                    |
-| ------------------------------ | ---------------------------------------------- |
-| `npm run lint`                 | Lint all workspaces with ESLint                |
-| `npm run format`               | Format the code with Prettier                  |
-| `npm run typecheck`            | Type-check all workspaces                      |
-| `npm test`                     | Run the unit tests                             |
-| `npm run test:e2e -w apps/api` | Run the API end-to-end tests (needs Docker up) |
-| `npm run build`                | Build all workspaces                           |
+| Command                           | Description                                    |
+| --------------------------------- | ---------------------------------------------- |
+| `npm run lint`                    | Lint all workspaces with ESLint                |
+| `npm run format`                  | Format the code with Prettier                  |
+| `npm run typecheck`               | Type-check all workspaces                      |
+| `npm test`                        | Run the unit tests                             |
+| `npm run test:e2e -w apps/api`    | Run the API end-to-end tests (needs Docker up) |
+| `npm run gtfs:import -w apps/api` | Download and import the static GTFS timetable  |
+| `npm run build`                   | Build all workspaces                           |
 
 ## Security
 
