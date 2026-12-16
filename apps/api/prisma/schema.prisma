@@ -11,3 +11,125 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+// ---------------------------------------------------------------------------
+// Static GTFS timetable
+// Reference: https://gtfs.org/documentation/schedule/reference/
+// IDs are the GTFS IDs from the feed, so the realtime feed can reference them.
+// ---------------------------------------------------------------------------
+
+model Agency {
+  id       String  @id @map("agency_id")
+  name     String  @map("agency_name")
+  url      String  @map("agency_url")
+  timezone String  @map("agency_timezone")
+  routes   Route[]
+
+  @@map("agencies")
+}
+
+model Route {
+  id        String  @id @map("route_id")
+  agencyId  String? @map("agency_id")
+  shortName String? @map("route_short_name")
+  longName  String? @map("route_long_name")
+  /// GTFS route_type: 0 = tram (Luas), 3 = bus, ...
+  type      Int     @map("route_type")
+  agency    Agency? @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  trips     Trip[]
+
+  @@map("routes")
+}
+
+model Stop {
+  id            String     @id @map("stop_id")
+  code          String?    @map("stop_code")
+  name          String     @map("stop_name")
+  lat           Float      @map("stop_lat")
+  lon           Float      @map("stop_lon")
+  /// 0 = stop or platform, 1 = station
+  locationType  Int        @default(0) @map("location_type")
+  /// Not a foreign key: GTFS files may list a child stop before its station.
+  parentStation String?    @map("parent_station")
+  stopTimes     StopTime[]
+
+  @@index([code])
+  @@map("stops")
+}
+
+model Calendar {
+  serviceId String   @id @map("service_id")
+  monday    Boolean
+  tuesday   Boolean
+  wednesday Boolean
+  thursday  Boolean
+  friday    Boolean
+  saturday  Boolean
+  sunday    Boolean
+  startDate DateTime @map("start_date") @db.Date
+  endDate   DateTime @map("end_date") @db.Date
+
+  @@map("calendar")
+}
+
+model CalendarDate {
+  serviceId     String   @map("service_id")
+  date          DateTime @db.Date
+  /// 1 = service added on this date, 2 = service removed on this date
+  exceptionType Int      @map("exception_type")
+
+  @@id([serviceId, date])
+  @@map("calendar_dates")
+}
+
+model Trip {
+  id          String     @id @map("trip_id")
+  routeId     String     @map("route_id")
+  /// Not a foreign key: a service can be defined only in calendar_dates.txt.
+  serviceId   String     @map("service_id")
+  headsign    String?    @map("trip_headsign")
+  directionId Int?       @map("direction_id")
+  shapeId     String?    @map("shape_id")
+  route       Route      @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  stopTimes   StopTime[]
+
+  @@index([routeId])
+  @@index([serviceId])
+  @@map("trips")
+}
+
+model StopTime {
+  tripId           String  @map("trip_id")
+  stopSequence     Int     @map("stop_sequence")
+  stopId           String  @map("stop_id")
+  /// Seconds after midnight of the service day. Can exceed 86400 for trips past midnight.
+  arrivalSeconds   Int     @map("arrival_seconds")
+  departureSeconds Int     @map("departure_seconds")
+  stopHeadsign     String? @map("stop_headsign")
+  trip             Trip    @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  stop             Stop    @relation(fields: [stopId], references: [id], onDelete: Cascade)
+
+  @@id([tripId, stopSequence])
+  @@index([stopId, departureSeconds])
+  @@map("stop_times")
+}
+
+enum GtfsImportStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+/// One row per run of the static GTFS importer.
+model GtfsImport {
+  id         Int              @id @default(autoincrement())
+  source     String
+  status     GtfsImportStatus @default(RUNNING)
+  startedAt  DateTime         @default(now()) @map("started_at")
+  finishedAt DateTime?        @map("finished_at")
+  /// Rows imported per GTFS file, e.g. { "stops.txt": 4500 }
+  rowCounts  Json?            @map("row_counts")
+  error      String?
+
+  @@map("gtfs_imports")
+}
