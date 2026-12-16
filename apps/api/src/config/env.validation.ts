@@ -9,7 +9,7 @@ export const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3000),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
-  // Optional for now: only the realtime worker (week 2) needs it.
+  // Optional: only the realtime worker needs it.
   NTA_API_KEY: z.string().optional(),
   // Static timetable that matches the NTA GTFS-Realtime feed.
   GTFS_STATIC_URL: z
