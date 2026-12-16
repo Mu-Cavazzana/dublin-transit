@@ -5,7 +5,8 @@
 A real-time dashboard for Dublin Bus and Luas arrivals. Search a stop, see the next
 departures counting down, save your favourite stops and get a "time to leave" alert.
 
-> **Status:** work in progress. Target for v1.0 is **17 January 2027**.
+> **Status:** work in progress. Milestone v0.1 is done; v0.2 (realtime arrivals) is in progress.
+> Target for v1.0 is **17 January 2027**.
 
 ## Scope of v1.0
 
@@ -26,17 +27,27 @@ departures counting down, save your favourite stops and get a "time to leave" al
 
 ## Roadmap
 
-- [ ] **Week 1 (16–22 Dec):** repository, Docker Compose, NestJS base, CI, static GTFS importer.
-- [ ] **Week 2 (23 Dec–3 Jan):** GTFS-Realtime worker with Redis cache, arrivals endpoint, unit tests.
-- [ ] **Week 3 (4–10 Jan):** Next.js frontend (search, map, favourites, countdown) and Luas integration.
-- [ ] **Week 4 (11–17 Jan):** "time to leave" alert, installable PWA, Playwright tests, AWS deploy, v1.0.
+The project is built in milestones instead of fixed weeks. Each milestone is a set of small
+pull requests and ends with a working, tested slice of the app. A milestone is done when its
+pull requests are merged and CI is green.
+
+- [x] **v0.1 Foundation:** repository, Docker Compose, NestJS base, CI, static GTFS importer.
+- [ ] **v0.2 Realtime arrivals:** GTFS-Realtime worker with a Redis cache and
+      `GET /stops/:id/arrivals`, with unit tests. _(in progress)_
+- [ ] **v0.3 Web app:** Next.js frontend with stop search, map, favourites and a live countdown.
+- [ ] **v0.4 Luas:** next trams per Luas stop from the Luas real-time forecasting API.
+- [ ] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests and AWS deploy.
+
+Planned improvements that are not tied to a milestone:
+
+- Faster static import with PostgreSQL `COPY` for `stop_times` and `trips`.
 
 ## Tech stack
 
 - **Backend:** TypeScript, NestJS, Prisma, PostgreSQL, Redis
-- **Frontend:** Next.js (PWA) _(week 3)_
+- **Frontend:** Next.js (PWA) _(v0.3)_
 - **Tooling:** Docker Compose, Jest, Playwright, ESLint, Prettier, GitHub Actions
-- **Hosting:** AWS _(week 4)_
+- **Hosting:** AWS _(v1.0)_
 
 ## Data sources
 
@@ -44,7 +55,7 @@ departures counting down, save your favourite stops and get a "time to leave" al
   `https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip`
 - **GTFS-Realtime** from the National Transport Authority (NTA). Needs a free API key from
   [developer.nationaltransport.ie](https://developer.nationaltransport.ie).
-- **Luas forecasts** from the Luas real-time API _(to be confirmed in week 3)_.
+- **Luas forecasts** from the Luas real-time API _(to be confirmed in v0.4)_.
 
 ## Project structure
 
