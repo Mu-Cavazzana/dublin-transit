@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { ArrivalsModule } from './arrivals/arrivals.module';
 import { validateEnv } from './config/env.validation';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -19,6 +20,7 @@ import { RedisModule } from './redis/redis.module';
     RedisModule,
     HealthModule,
     RealtimeModule,
+    ArrivalsModule,
   ],
 })
 export class AppModule {}
