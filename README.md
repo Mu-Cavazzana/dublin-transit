@@ -5,19 +5,29 @@
 A real-time dashboard for Dublin Bus and Luas arrivals. Search a stop, see the next
 departures counting down, save your favourite stops and get a "time to leave" alert.
 
-> **Status:** work in progress. Milestone v0.1 is done; v0.2 (realtime arrivals) is in progress.
+> **Status:** work in progress. Milestones v0.1 and v0.2 (realtime arrivals) are done; v0.3 (web app)
+> is next.
 > Target for v1.0 is **17 January 2027**.
+
+## Free and open source
+
+Dublin Transit is meant to cost nothing to run or use:
+
+- Anyone can run their own copy with Docker Compose and a free NTA API key.
+- The public instance runs on a free cloud tier, so the project has no hosting bill.
+- The NTA API key stays on the server. Apps and browsers only talk to this API, so users
+  never need a key of their own.
 
 ## Scope of v1.0
 
-| Area     | What it does                                                                                      |
-| -------- | ------------------------------------------------------------------------------------------------- |
-| Data     | Imports the static GTFS timetable (stops, routes, trips, stop times) into PostgreSQL.             |
-| Realtime | A worker polls the NTA GTFS-Realtime feed every minute and caches trip updates in Redis.          |
-| API      | `GET /stops/:id/arrivals` merges the timetable with realtime delays to return the next arrivals.  |
-| Luas     | Next trams per Luas stop from the Luas real-time forecasting API.                                 |
-| Web app  | Next.js PWA with stop search, a map, favourites, a live countdown and a "time to leave" reminder. |
-| Delivery | Docker Compose for local development, GitHub Actions CI, end-to-end tests and deployment to AWS.  |
+| Area     | What it does                                                                                               |
+| -------- | ---------------------------------------------------------------------------------------------------------- |
+| Data     | Imports the static GTFS timetable (stops, routes, trips, stop times) into PostgreSQL.                      |
+| Realtime | A worker polls the NTA GTFS-Realtime feed every minute and caches trip updates in Redis.                   |
+| API      | `GET /stops/:id/arrivals` merges the timetable with realtime delays to return the next arrivals.           |
+| Luas     | Next trams per Luas stop from the Luas real-time forecasting API.                                          |
+| Web app  | Next.js PWA with stop search, a map, favourites, a live countdown and a "time to leave" reminder.          |
+| Delivery | Docker Compose setup anyone can self-host, GitHub Actions CI, end-to-end tests and a free public instance. |
 
 ### Out of scope for v1.0
 
@@ -32,11 +42,12 @@ pull requests and ends with a working, tested slice of the app. A milestone is d
 pull requests are merged and CI is green.
 
 - [x] **v0.1 Foundation:** repository, Docker Compose, NestJS base, CI, static GTFS importer.
-- [ ] **v0.2 Realtime arrivals:** GTFS-Realtime worker with a Redis cache and
-      `GET /stops/:id/arrivals`, with unit tests. _(in progress)_
+- [x] **v0.2 Realtime arrivals:** GTFS-Realtime worker with a Redis cache and
+      `GET /stops/:id/arrivals`, with unit tests.
 - [ ] **v0.3 Web app:** Next.js frontend with stop search, map, favourites and a live countdown.
 - [ ] **v0.4 Luas:** next trams per Luas stop from the Luas real-time forecasting API.
-- [ ] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests and AWS deploy.
+- [ ] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests, a self-hosting
+      guide and a free public instance.
 
 Planned improvements that are not tied to a milestone:
 
@@ -47,7 +58,7 @@ Planned improvements that are not tied to a milestone:
 - **Backend:** TypeScript, NestJS, Prisma, PostgreSQL, Redis
 - **Frontend:** Next.js (PWA) _(v0.3)_
 - **Tooling:** Docker Compose, Jest, Playwright, ESLint, Prettier, GitHub Actions
-- **Hosting:** AWS _(v1.0)_
+- **Hosting:** self-hosted with Docker Compose; public instance on the Oracle Cloud Always Free tier _(v1.0)_
 
 ## Data sources
 
