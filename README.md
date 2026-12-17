@@ -65,10 +65,12 @@ Planned improvements that are not tied to a milestone:
 │   └── api/                 # NestJS API
 │       ├── prisma/          # Prisma schema and migrations
 │       ├── src/
+│       │   ├── arrivals/    # GET /stops/:id/arrivals (timetable + realtime)
 │       │   ├── config/      # Environment validation
 │       │   ├── gtfs/        # Static GTFS importer (zip streaming, parsers, CLI)
 │       │   ├── health/      # GET /health (PostgreSQL and Redis checks)
 │       │   ├── prisma/      # PrismaService
+│       │   ├── realtime/    # GTFS-Realtime decoder, NTA client and polling worker
 │       │   └── redis/       # Shared Redis client
 │       └── test/            # End-to-end tests and GTFS fixtures
 ├── docker-compose.yml       # PostgreSQL and Redis for local development
@@ -129,6 +131,48 @@ How it behaves:
 - Every run is recorded in the `gtfs_imports` table with its status and row counts.
 - GTFS times past midnight (such as `25:10:00`) are stored as seconds after the start of
   the service day.
+
+### Realtime arrivals
+
+With `NTA_API_KEY` set in `.env`, the API polls the NTA GTFS-Realtime TripUpdates feed when it
+starts and then every minute (`GTFSR_POLL_INTERVAL_SECONDS`), and caches the predictions in
+Redis. Without a key the worker stays off and arrivals come from the timetable only.
+
+```bash
+curl "http://localhost:3000/stops/8220DB000319/arrivals?limit=5"
+```
+
+```json
+{
+  "stop": { "id": "8220DB000319", "code": "319", "name": "Example Stop" },
+  "generatedAt": "2026-12-17T10:00:00.000Z",
+  "realtimeUpdatedAt": "2026-12-17T09:59:30.000Z",
+  "arrivals": [
+    {
+      "tripId": "5249_1001",
+      "route": { "id": "5249_119606", "shortName": "46A", "longName": null, "type": 3 },
+      "headsign": "Dun Laoghaire",
+      "status": "realtime",
+      "scheduledArrival": "2026-12-17T10:05:00.000Z",
+      "expectedArrival": "2026-12-17T10:07:00.000Z",
+      "delaySeconds": 120,
+      "minutes": 7
+    }
+  ]
+}
+```
+
+How it works:
+
+- The id is a GTFS `stop_id`. For a station, the arrivals of all its platforms are listed.
+- It lists up to `limit` arrivals (default 10, at most 50) in the next two hours, including
+  trips from the previous service day that run past midnight.
+- Each arrival has a `status`: `realtime` (with a predicted delay), `scheduled` (no realtime
+  data), `canceled` (the trip was canceled) or `skipped` (the bus will not stop here).
+- When the feed has no prediction for the stop itself, the delay of the closest earlier stop
+  on the same trip carries forward, as the GTFS-Realtime spec describes.
+- Cached predictions expire after five minutes, so if the worker stops, the API falls back
+  to the timetable instead of showing old predictions.
 
 ### Useful scripts
 

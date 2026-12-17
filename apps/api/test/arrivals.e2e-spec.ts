@@ -1,0 +1,184 @@
+import type { INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import type Redis from 'ioredis';
+import request from 'supertest';
+import type { App } from 'supertest/types';
+import { AppModule } from '../src/app.module';
+import { PrismaService } from '../src/prisma/prisma.service';
+import {
+  FEED_TIMESTAMP_KEY,
+  RealtimeCacheService,
+  TRIP_UPDATES_KEY,
+} from '../src/realtime/realtime-cache.service';
+import { REDIS_CLIENT } from '../src/redis/redis.constants';
+
+// Thursday 17 December 2026, 10:00 in Dublin (GMT in winter).
+const NOW = Date.parse('2026-12-17T10:00:00Z');
+const hms = (h: number, m: number) => h * 3600 + m * 60;
+
+// Needs PostgreSQL and Redis running with migrations applied (`docker compose up -d`).
+describe('GET /stops/:id/arrivals (e2e)', () => {
+  let app: INestApplication<App>;
+  let prisma: PrismaService;
+  let redis: Redis;
+
+  async function clean(): Promise<void> {
+    await prisma.agency.deleteMany({ where: { id: { startsWith: 'E2E_' } } });
+    await prisma.stop.deleteMany({ where: { id: { startsWith: 'E2E_' } } });
+    await prisma.calendar.deleteMany({ where: { serviceId: { startsWith: 'E2E_' } } });
+    await redis.del(TRIP_UPDATES_KEY, FEED_TIMESTAMP_KEY);
+  }
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication();
+    await app.init();
+    prisma = app.get(PrismaService);
+    redis = app.get(REDIS_CLIENT);
+    await clean();
+
+    // A station with one platform, served by two trips of the same route.
+    await prisma.agency.create({
+      data: {
+        id: 'E2E_AGENCY',
+        name: 'Test',
+        url: 'https://example.test',
+        timezone: 'Europe/Dublin',
+      },
+    });
+    await prisma.route.create({
+      data: { id: 'E2E_ROUTE', agencyId: 'E2E_AGENCY', shortName: '46A', type: 3 },
+    });
+    await prisma.stop.createMany({
+      data: [
+        { id: 'E2E_STATION', name: 'Test Station', lat: 53.35, lon: -6.26, locationType: 1 },
+        {
+          id: 'E2E_PLATFORM',
+          name: 'Test Station, platform 1',
+          lat: 53.35,
+          lon: -6.26,
+          parentStation: 'E2E_STATION',
+        },
+      ],
+    });
+    await prisma.calendar.create({
+      data: {
+        serviceId: 'E2E_WEEKDAY',
+        monday: true,
+        tuesday: true,
+        wednesday: true,
+        thursday: true,
+        friday: true,
+        saturday: false,
+        sunday: false,
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2027-12-31'),
+      },
+    });
+    await prisma.trip.createMany({
+      data: ['E2E_T1', 'E2E_T2'].map((id) => ({
+        id,
+        routeId: 'E2E_ROUTE',
+        serviceId: 'E2E_WEEKDAY',
+        headsign: 'Dun Laoghaire',
+      })),
+    });
+    await prisma.stopTime.createMany({
+      data: [
+        { tripId: 'E2E_T1', stopSequence: 4, stopId: 'E2E_PLATFORM', arrival: hms(10, 10) },
+        { tripId: 'E2E_T2', stopSequence: 4, stopId: 'E2E_PLATFORM', arrival: hms(10, 12) },
+      ].map(({ arrival, ...row }) => ({
+        ...row,
+        arrivalSeconds: arrival,
+        departureSeconds: arrival,
+      })),
+    });
+
+    await app.get(RealtimeCacheService).saveFeed({
+      timestamp: NOW / 1000 - 30,
+      tripUpdates: [
+        {
+          tripId: 'E2E_T1',
+          routeId: 'E2E_ROUTE',
+          startDate: '20261217',
+          scheduleRelationship: 'SCHEDULED',
+          delay: null,
+          timestamp: null,
+          stopTimeUpdates: [
+            {
+              stopSequence: 2,
+              stopId: null,
+              arrival: { delay: 240, time: null },
+              departure: null,
+              scheduleRelationship: 'SCHEDULED',
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  beforeEach(() => {
+    jest.spyOn(Date, 'now').mockReturnValue(NOW);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await clean();
+    await app.close();
+  });
+
+  it('returns the next arrivals at a station, with realtime delays', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/stops/E2E_STATION/arrivals')
+      .expect(200);
+
+    expect(response.body).toEqual({
+      stop: { id: 'E2E_STATION', code: null, name: 'Test Station' },
+      generatedAt: '2026-12-17T10:00:00.000Z',
+      realtimeUpdatedAt: '2026-12-17T09:59:30.000Z',
+      arrivals: [
+        {
+          tripId: 'E2E_T2',
+          route: { id: 'E2E_ROUTE', shortName: '46A', longName: null, type: 3 },
+          headsign: 'Dun Laoghaire',
+          status: 'scheduled',
+          scheduledArrival: '2026-12-17T10:12:00.000Z',
+          expectedArrival: '2026-12-17T10:12:00.000Z',
+          delaySeconds: null,
+          minutes: 12,
+        },
+        {
+          tripId: 'E2E_T1',
+          route: { id: 'E2E_ROUTE', shortName: '46A', longName: null, type: 3 },
+          headsign: 'Dun Laoghaire',
+          status: 'realtime',
+          scheduledArrival: '2026-12-17T10:10:00.000Z',
+          expectedArrival: '2026-12-17T10:14:00.000Z',
+          delaySeconds: 240,
+          minutes: 14,
+        },
+      ],
+    });
+  });
+
+  it('honours the limit', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/stops/E2E_PLATFORM/arrivals?limit=1')
+      .expect(200);
+
+    expect((response.body as { arrivals: unknown[] }).arrivals).toHaveLength(1);
+  });
+
+  it('answers 400 for an invalid limit', async () => {
+    await request(app.getHttpServer()).get('/stops/E2E_STATION/arrivals?limit=0').expect(400);
+    await request(app.getHttpServer()).get('/stops/E2E_STATION/arrivals?limit=abc').expect(400);
+  });
+
+  it('answers 404 for an unknown stop', async () => {
+    await request(app.getHttpServer()).get('/stops/E2E_UNKNOWN/arrivals').expect(404);
+  });
+});

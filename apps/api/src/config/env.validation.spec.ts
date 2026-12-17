@@ -12,6 +12,8 @@ describe('validateEnv', () => {
       NODE_ENV: 'development',
       PORT: 3000,
       GTFS_STATIC_URL: 'https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip',
+      GTFSR_TRIP_UPDATES_URL: 'https://api.nationaltransport.ie/gtfsr/v2/TripUpdates',
+      GTFSR_POLL_INTERVAL_SECONDS: 60,
     });
   });
 
@@ -26,6 +28,12 @@ describe('validateEnv', () => {
   it('rejects a DATABASE_URL that is not PostgreSQL', () => {
     expect(() => validateEnv({ ...validEnv, DATABASE_URL: 'mysql://localhost/db' })).toThrow(
       /DATABASE_URL/,
+    );
+  });
+
+  it('rejects a poll interval under 10 seconds', () => {
+    expect(() => validateEnv({ ...validEnv, GTFSR_POLL_INTERVAL_SECONDS: '5' })).toThrow(
+      /GTFSR_POLL_INTERVAL_SECONDS/,
     );
   });
 
