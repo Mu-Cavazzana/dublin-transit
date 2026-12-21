@@ -80,6 +80,7 @@ Planned improvements that are not tied to a milestone:
 │   │   ├── prisma/          # Prisma schema and migrations
 │   │   ├── src/
 │   │   │   ├── arrivals/    # GET /stops/:id/arrivals (timetable + realtime)
+│   │   │   ├── common/      # Checks shared by the endpoints
 │   │   │   ├── config/      # Environment validation
 │   │   │   ├── gtfs/        # Static GTFS importer (zip streaming, parsers, CLI)
 │   │   │   ├── health/      # GET /health (PostgreSQL and Redis checks)
@@ -256,7 +257,7 @@ How it works:
   `NO_DATA` ends that: from there on, the timetable applies.
 - Predictions expire five minutes after the NTA generated them, so if the worker stops, or the
   NTA keeps sending an old feed, the API falls back to the timetable instead of showing old
-  predictions.
+  predictions. It does the same while Redis is down.
 
 ### Luas arrivals
 
@@ -272,7 +273,12 @@ forecast instead of the timetable:
     "lat": 53.3264,
     "lon": -6.2562
   },
-  "luas": { "code": "RAN", "line": "green", "message": "Green Line services operating normally" },
+  "luas": {
+    "code": "RAN",
+    "line": "green",
+    "source": "forecast",
+    "message": "Green Line services operating normally"
+  },
   "generatedAt": "2026-12-21T18:18:00.000Z",
   "realtimeUpdatedAt": "2026-12-21T18:17:53.000Z",
   "arrivals": [
@@ -298,12 +304,16 @@ forecast instead of the timetable:
 
 - `direction` is `inbound` (towards the city centre) or `outbound`. `message` is the line's
   service message, such as a disruption notice.
+- `source` says where the arrivals come from: `forecast`, or `timetable` while the forecast is
+  unavailable. An empty list from a `forecast` means the Luas API lists no trams right now.
 - A forecast gives the time of arrival, not a delay, and names no trip, so `tripId`,
   `scheduledArrival` and `delaySeconds` are `null`.
 - Forecasts are cached in Redis for 20 seconds, so riders on the same stop share one call to
   the Luas API.
-- If the Luas API fails, the stop shows the timetable of both platforms, with `message: null`,
-  and the API waits 15 seconds before asking the Luas API again.
+- If the Luas API fails or takes more than 4 seconds, the stop shows the timetable of both
+  platforms, with `direction` and `message` as `null`. The API then waits 30 seconds before
+  asking again: for every stop when it could not reach the Luas API, or only for that stop when
+  the Luas API answered with an error.
 
 ### Finding stops
 

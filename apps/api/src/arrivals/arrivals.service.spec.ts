@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import type { CachedForecast, LuasForecastService } from '../luas/luas-forecast.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RealtimeTripUpdate } from '../realtime/gtfs-realtime-decoder';
@@ -340,6 +340,7 @@ describe('ArrivalsService', () => {
       expect(result.luas).toEqual({
         code: 'RAN',
         line: 'green',
+        source: 'forecast',
         message: 'Green Line services operating normally',
       });
       expect(result.realtimeUpdatedAt).toBe('2026-12-17T09:59:45.000Z');
@@ -404,11 +405,31 @@ describe('ArrivalsService', () => {
 
       const result = await service.getArrivals('S1', 10, now);
 
-      expect(result.luas).toEqual({ code: 'RAN', line: 'green', message: null });
+      expect(result.luas).toEqual({
+        code: 'RAN',
+        line: 'green',
+        source: 'timetable',
+        message: null,
+      });
       expect(result.arrivals.map((arrival) => arrival.tripId)).toEqual(['T1']);
       const { where } = prisma.stopTime.findMany.mock.calls[0][0];
       expect(where.stopId.in).toEqual(['S1', 'S2']);
     });
+  });
+
+  it('shows the timetable when Redis fails', async () => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const { service, realtime } = createService(weekdayTimetable([stopTime('T1', hms(10, 10))]), [
+      tripUpdate('T1', { delay: 120 }),
+    ]);
+    realtime.getFeedTimestamp.mockRejectedValue(new Error('Connection is closed.'));
+
+    const result = await service.getArrivals('S1', 10, now);
+
+    expect(result.realtimeUpdatedAt).toBeNull();
+    expect(result.arrivals).toEqual([
+      expect.objectContaining({ tripId: 'T1', status: 'scheduled', minutes: 10 }),
+    ]);
   });
 
   it('says a bus stop is not a Luas stop', async () => {

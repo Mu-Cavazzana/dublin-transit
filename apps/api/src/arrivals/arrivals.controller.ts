@@ -7,6 +7,7 @@ import {
   ParseIntPipe,
   Query,
 } from '@nestjs/common';
+import { TextPipe } from '../common/text.pipe';
 import { ArrivalsService, type StopArrivals } from './arrivals.service';
 
 export const DEFAULT_LIMIT = 10;
@@ -19,7 +20,7 @@ export class ArrivalsController {
   /** Next arrivals at a stop: the timetable, adjusted with realtime predictions. */
   @Get(':id/arrivals')
   getArrivals(
-    @Param('id') stopId: string,
+    @Param('id', TextPipe) stopId: string,
     @Query('limit', new DefaultValuePipe(DEFAULT_LIMIT), ParseIntPipe) limit: number,
   ): Promise<StopArrivals> {
     if (limit < 1 || limit > MAX_LIMIT) {

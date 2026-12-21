@@ -5,7 +5,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import type { StopArrivals } from '../src/arrivals/arrivals.service';
-import { forecastKey } from '../src/luas/luas-forecast.service';
+import { forecastKey, UNREACHABLE_KEY } from '../src/luas/luas-forecast.service';
 import { LuasModule } from '../src/luas/luas.module';
 import { LuasStopsService } from '../src/luas/luas-stops.service';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -49,7 +49,7 @@ describe('Luas stops (e2e)', () => {
 
   async function clean(): Promise<void> {
     await prisma.luasStop.deleteMany();
-    await redis.del(forecastKey('ZQA'), forecastKey('ZQB'));
+    await redis.del(forecastKey('ZQA'), forecastKey('ZQB'), UNREACHABLE_KEY);
     await prisma.agency.deleteMany({ where: { id: { startsWith: 'E2E_LUAS_' } } });
     await prisma.stop.deleteMany({ where: { id: { startsWith: 'E2E_LUAS_' } } });
     await prisma.calendar.deleteMany({ where: { serviceId: { startsWith: 'E2E_LUAS_' } } });
@@ -235,6 +235,7 @@ describe('Luas stops (e2e)', () => {
       expect(body.luas).toEqual({
         code: 'ZQA',
         line: 'green',
+        source: 'forecast',
         message: 'Green Line services operating normally',
       });
       expect(body.realtimeUpdatedAt).toBe('2026-12-17T10:00:00.000Z');
@@ -265,7 +266,12 @@ describe('Luas stops (e2e)', () => {
       .expect(200);
 
     const body = response.body as StopArrivals;
-    expect(body.luas).toEqual({ code: 'ZQA', line: 'green', message: null });
+    expect(body.luas).toEqual({
+      code: 'ZQA',
+      line: 'green',
+      source: 'timetable',
+      message: null,
+    });
     expect(body.arrivals.map((arrival) => arrival.tripId)).toEqual(['E2E_LUAS_IN', 'E2E_LUAS_OUT']);
   });
 

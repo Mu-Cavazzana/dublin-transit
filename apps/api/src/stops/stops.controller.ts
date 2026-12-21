@@ -1,4 +1,5 @@
 import { BadRequestException, Controller, Get, ParseIntPipe, Query } from '@nestjs/common';
+import { TextPipe } from '../common/text.pipe';
 import {
   BBOX_DEFAULT_LIMIT,
   BBOX_MAX_LIMIT,
@@ -20,8 +21,8 @@ export class StopsController {
    */
   @Get()
   find(
-    @Query('q') q?: string,
-    @Query('bbox') bbox?: string,
+    @Query('q', TextPipe) q?: string,
+    @Query('bbox', TextPipe) bbox?: string,
     @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
   ): Promise<StopList> {
     if ((q === undefined) === (bbox === undefined)) {
