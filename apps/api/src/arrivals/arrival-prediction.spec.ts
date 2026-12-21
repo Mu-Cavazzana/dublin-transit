@@ -94,6 +94,56 @@ describe('predictArrival', () => {
     expect(predictArrival(stop, update)).toMatchObject({ status: 'realtime', delay: 180 });
   });
 
+  it('carries the departure delay of an earlier stop, which is more recent than its arrival', () => {
+    const update = trip({
+      stopTimeUpdates: [
+        stopUpdate({
+          stopSequence: 3,
+          arrival: { delay: 60, time: null },
+          departure: { delay: 600, time: null },
+        }),
+      ],
+    });
+
+    expect(predictArrival(stop, update).delay).toBe(600);
+  });
+
+  it('carries a delay past a skipped stop', () => {
+    const update = trip({
+      stopTimeUpdates: [
+        stopUpdate({ stopSequence: 2, departure: { delay: 300, time: null } }),
+        stopUpdate({ stopSequence: 4, scheduleRelationship: 'SKIPPED' }),
+      ],
+    });
+
+    expect(predictArrival(stop, update).delay).toBe(300);
+  });
+
+  it('does not carry a delay past a stop that says NO_DATA', () => {
+    const update = trip({
+      delay: 240,
+      stopTimeUpdates: [
+        stopUpdate({ stopSequence: 1, departure: { delay: 300, time: null } }),
+        stopUpdate({ stopSequence: 3, scheduleRelationship: 'NO_DATA' }),
+      ],
+    });
+
+    expect(predictArrival(stop, update)).toEqual({
+      status: 'scheduled',
+      expectedTime: 10_000,
+      delay: null,
+    });
+  });
+
+  it('prefers the delay of an earlier stop over the trip-level delay', () => {
+    const update = trip({
+      delay: 240,
+      stopTimeUpdates: [stopUpdate({ stopSequence: 3, departure: { delay: 60, time: null } })],
+    });
+
+    expect(predictArrival(stop, update).delay).toBe(60);
+  });
+
   it('uses the trip-level delay when no stop update applies', () => {
     expect(predictArrival(stop, trip({ delay: 240 })).delay).toBe(240);
   });

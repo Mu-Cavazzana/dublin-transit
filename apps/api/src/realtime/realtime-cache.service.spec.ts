@@ -45,23 +45,68 @@ function createRedis(execResult: [Error | null, unknown][] | null = []) {
 
 describe('RealtimeCacheService', () => {
   describe('saveFeed', () => {
+    const now = 1_797_436_800;
+
+    beforeEach(() => {
+      jest.spyOn(Date, 'now').mockReturnValue(now * 1000);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
     it('replaces the trip updates and the feed timestamp in one transaction', async () => {
       const { service, commands } = createRedis();
 
-      await service.saveFeed({ timestamp: 1_797_436_800, tripUpdates: [tripUpdate('T1')] });
+      await expect(
+        service.saveFeed({ timestamp: now, tripUpdates: [tripUpdate('T1')] }),
+      ).resolves.toBe(true);
 
       expect(commands).toEqual([
         ['del', TRIP_UPDATES_KEY],
         ['hset', TRIP_UPDATES_KEY, { T1: JSON.stringify(tripUpdate('T1')) }],
         ['expire', TRIP_UPDATES_KEY, CACHE_TTL_SECONDS],
-        ['set', FEED_TIMESTAMP_KEY, 1_797_436_800, 'EX', CACHE_TTL_SECONDS],
+        ['set', FEED_TIMESTAMP_KEY, now, 'EX', CACHE_TTL_SECONDS],
       ]);
+    });
+
+    it('counts the expiry from when the feed was generated, not from when it was saved', async () => {
+      const { service, commands } = createRedis();
+
+      await service.saveFeed({ timestamp: now - 120, tripUpdates: [tripUpdate('T1')] });
+
+      expect(commands).toContainEqual(['expire', TRIP_UPDATES_KEY, CACHE_TTL_SECONDS - 120]);
+      expect(commands).toContainEqual([
+        'set',
+        FEED_TIMESTAMP_KEY,
+        now - 120,
+        'EX',
+        CACHE_TTL_SECONDS - 120,
+      ]);
+    });
+
+    it('never keeps a feed longer than the limit, even if its clock runs ahead', async () => {
+      const { service, commands } = createRedis();
+
+      await service.saveFeed({ timestamp: now + 600, tripUpdates: [tripUpdate('T1')] });
+
+      expect(commands).toContainEqual(['expire', TRIP_UPDATES_KEY, CACHE_TTL_SECONDS]);
+    });
+
+    it('refuses a feed that is already too old', async () => {
+      const { service, commands } = createRedis();
+
+      await expect(
+        service.saveFeed({ timestamp: now - CACHE_TTL_SECONDS, tripUpdates: [tripUpdate('T1')] }),
+      ).resolves.toBe(false);
+
+      expect(commands).toEqual([]);
     });
 
     it('clears the trip updates when the feed is empty', async () => {
       const { service, commands } = createRedis();
 
-      await service.saveFeed({ timestamp: 1_797_436_800, tripUpdates: [] });
+      await service.saveFeed({ timestamp: now, tripUpdates: [] });
 
       expect(commands.map(([command]) => command)).toEqual(['del', 'set']);
     });
@@ -73,14 +118,16 @@ describe('RealtimeCacheService', () => {
       ]);
 
       await expect(
-        service.saveFeed({ timestamp: 1, tripUpdates: [tripUpdate('T1')] }),
+        service.saveFeed({ timestamp: now, tripUpdates: [tripUpdate('T1')] }),
       ).rejects.toThrow('OOM');
     });
 
     it('throws when the transaction is aborted', async () => {
       const { service } = createRedis(null);
 
-      await expect(service.saveFeed({ timestamp: 1, tripUpdates: [] })).rejects.toThrow('aborted');
+      await expect(service.saveFeed({ timestamp: now, tripUpdates: [] })).rejects.toThrow(
+        'aborted',
+      );
     });
   });
 

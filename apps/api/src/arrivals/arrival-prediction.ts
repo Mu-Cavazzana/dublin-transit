@@ -41,11 +41,36 @@ function delayFrom(update: RealtimeStopTimeUpdate, scheduledTime: number): numbe
   return null;
 }
 
+/** The delay a trip brings from its earlier stops, or null when it is not known. */
+function carriedDelay(tripUpdate: RealtimeTripUpdate, stop: ScheduledStop): number | null {
+  // The NTA feed sends stop_sequence; without it, only an exact stop match is safe.
+  const earlier = tripUpdate.stopTimeUpdates
+    .filter((update) => update.stopSequence !== null && update.stopSequence < stop.stopSequence)
+    .sort((a, b) => (b.stopSequence ?? 0) - (a.stopSequence ?? 0));
+
+  for (const update of earlier) {
+    // From a stop with no data on, the delay is unknown.
+    if (update.scheduleRelationship === 'NO_DATA') {
+      return null;
+    }
+    // A skipped stop has no delay of its own, so the one before it carries past.
+    if (update.scheduleRelationship === 'SCHEDULED') {
+      // The earlier stop's own scheduled time is unknown here, so only a relative delay carries.
+      const delay = update.departure?.delay ?? update.arrival?.delay ?? null;
+      if (delay !== null) {
+        return delay;
+      }
+    }
+  }
+  return tripUpdate.delay;
+}
+
 /**
  * Predicts when a trip reaches a stop:
  * - a canceled trip or a skipped stop keeps the scheduled time and says so;
  * - an update for this stop gives its time or delay;
- * - otherwise the delay of the closest earlier stop carries forward;
+ * - otherwise the delay of the closest earlier stop carries forward, unless a stop on the way
+ *   says there is no data;
  * - otherwise the trip-level delay applies;
  * - otherwise the timetable is all there is.
  */
@@ -65,32 +90,17 @@ export function predictArrival(
     return { ...scheduled, status: 'canceled' };
   }
 
-  const updates = tripUpdate.stopTimeUpdates;
-  const own = updates.find((update) => matchesStop(update, stop));
+  const own = tripUpdate.stopTimeUpdates.find((update) => matchesStop(update, stop));
   if (own?.scheduleRelationship === 'SKIPPED') {
     return { ...scheduled, status: 'skipped' };
   }
-
-  // The NTA feed sends stop_sequence; without it, only an exact stop match is safe.
-  const earlier = updates
-    .filter((update) => update.stopSequence !== null && update.stopSequence < stop.stopSequence)
-    .filter((update) => update.scheduleRelationship === 'SCHEDULED')
-    .sort((a, b) => (b.stopSequence ?? 0) - (a.stopSequence ?? 0));
 
   let delay: number | null = null;
   if (own && own.scheduleRelationship === 'SCHEDULED') {
     delay = delayFrom(own, stop.scheduledTime);
   }
   if (delay === null && own?.scheduleRelationship !== 'NO_DATA') {
-    for (const update of earlier) {
-      // The earlier stop's own scheduled time is unknown here, so only a relative delay carries.
-      const carried = update.arrival?.delay ?? update.departure?.delay ?? null;
-      if (carried !== null) {
-        delay = carried;
-        break;
-      }
-    }
-    delay ??= tripUpdate.delay;
+    delay = carriedDelay(tripUpdate, stop);
   }
 
   return delay === null

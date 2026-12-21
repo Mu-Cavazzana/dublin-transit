@@ -12,7 +12,7 @@ function createPoller(env: Partial<Env> = {}, isConfigured = true) {
   const values: Partial<Env> = { NODE_ENV: 'development', GTFSR_POLL_INTERVAL_SECONDS: 60, ...env };
   const config = { get: (key: keyof Env) => values[key] } as ConfigService<Env, true>;
   const client = { isConfigured, fetchTripUpdates: jest.fn().mockResolvedValue(feed) };
-  const cache = { saveFeed: jest.fn().mockResolvedValue(undefined) };
+  const cache = { saveFeed: jest.fn().mockResolvedValue(true) };
   const poller = new RealtimePollerService(
     config,
     client as unknown as NtaRealtimeClient,
@@ -23,11 +23,12 @@ function createPoller(env: Partial<Env> = {}, isConfigured = true) {
 
 describe('RealtimePollerService', () => {
   let logError: jest.SpyInstance;
+  let logWarning: jest.SpyInstance;
 
   beforeEach(() => {
     // Keep the test output clean: failed polls are logged on purpose.
     logError = jest.spyOn(Logger.prototype, 'error').mockImplementation();
-    jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    logWarning = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     jest.spyOn(Logger.prototype, 'log').mockImplementation();
   });
 
@@ -53,6 +54,25 @@ describe('RealtimePollerService', () => {
 
       expect(cache.saveFeed).not.toHaveBeenCalled();
       expect(logError).toHaveBeenCalledWith(expect.stringContaining('NTA API answered 503'));
+    });
+
+    it('works again after a failed poll', async () => {
+      const { poller, client, cache } = createPoller();
+      client.fetchTripUpdates.mockRejectedValueOnce(new Error('NTA API answered 503'));
+
+      await poller.poll();
+      await expect(poller.poll()).resolves.toBe(true);
+
+      expect(cache.saveFeed).toHaveBeenCalledTimes(1);
+    });
+
+    it('warns when the NTA keeps sending an old feed', async () => {
+      const { poller, cache } = createPoller();
+      cache.saveFeed.mockResolvedValue(false);
+
+      await expect(poller.poll()).resolves.toBe(false);
+
+      expect(logWarning).toHaveBeenCalledWith(expect.stringContaining('2026-12-16T'));
     });
 
     it('skips a poll while the previous one is still running', async () => {

@@ -246,14 +246,17 @@ curl "http://localhost:3000/stops/8220DB000319/arrivals?limit=5"
 How it works:
 
 - The id is a GTFS `stop_id`. For a station, the arrivals of all its platforms are listed.
-- It lists up to `limit` arrivals (default 10, at most 50) in the next two hours, including
-  trips from the previous service day that run past midnight.
+- It lists up to `limit` arrivals (default 10, at most 50) in the next two hours, whichever
+  service day they belong to: around midnight that can be the day before (`24:20:00`) or the day
+  after (`00:20:00`). A late bus stays listed until two hours after its scheduled time.
 - Each arrival has a `status`: `realtime` (with a predicted delay), `scheduled` (no realtime
   data), `canceled` (the trip was canceled) or `skipped` (the bus will not stop here).
 - When the feed has no prediction for the stop itself, the delay of the closest earlier stop
-  on the same trip carries forward, as the GTFS-Realtime spec describes.
-- Cached predictions expire after five minutes, so if the worker stops, the API falls back
-  to the timetable instead of showing old predictions.
+  on the same trip carries forward, as the GTFS-Realtime spec describes. A stop marked
+  `NO_DATA` ends that: from there on, the timetable applies.
+- Predictions expire five minutes after the NTA generated them, so if the worker stops, or the
+  NTA keeps sending an old feed, the API falls back to the timetable instead of showing old
+  predictions.
 
 ### Luas arrivals
 

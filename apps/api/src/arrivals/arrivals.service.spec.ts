@@ -73,7 +73,7 @@ function createPrisma(timetable: FakeTimetable) {
       ),
     },
     stopTime: {
-      findMany: jest.fn(({ where }: { where: Where }) =>
+      findMany: jest.fn(({ where, take }: { where: Where; take: number }) =>
         Promise.resolve(
           timetable.stopTimes
             .filter(
@@ -84,6 +84,7 @@ function createPrisma(timetable: FakeTimetable) {
                 row.arrivalSeconds <= where.arrivalSeconds.lte,
             )
             .sort((a, b) => a.arrivalSeconds - b.arrivalSeconds)
+            .slice(0, take)
             .map((row) => ({
               ...row,
               departureSeconds: row.arrivalSeconds,
@@ -236,6 +237,53 @@ describe('ArrivalsService', () => {
         minutes: 10,
       }),
     ]);
+  });
+
+  it('includes early trips of the next service day before midnight', async () => {
+    // Friday's first bus, at 00:20:00, seen from 23:50 on Thursday.
+    const { service } = createService(
+      {
+        calendars: [{ serviceId: 'FRIDAY', days: ['friday'] }],
+        exceptions: [],
+        stopTimes: [stopTime('EARLY', hms(0, 20), 'FRIDAY')],
+      },
+      [tripUpdate('EARLY', { startDate: '20261218', delay: 120 })],
+    );
+
+    const result = await service.getArrivals('S1', 10, epoch('2026-12-17T23:50:00Z'));
+
+    expect(result.arrivals).toEqual([
+      expect.objectContaining({
+        tripId: 'EARLY',
+        scheduledArrival: '2026-12-18T00:20:00.000Z',
+        expectedArrival: '2026-12-18T00:22:00.000Z',
+        minutes: 32,
+      }),
+    ]);
+  });
+
+  it('keeps listing a bus that is more than half an hour late', async () => {
+    const { service } = createService(weekdayTimetable([stopTime('T1', hms(9, 25))]), [
+      tripUpdate('T1', { delay: 40 * 60 }),
+    ]);
+
+    const result = await service.getArrivals('S1', 10, now);
+
+    expect(result.arrivals).toEqual([
+      expect.objectContaining({ tripId: 'T1', delaySeconds: 2400, minutes: 5 }),
+    ]);
+  });
+
+  it('lists the next buses of a very busy stop, however many have already left', async () => {
+    // One bus every 20 seconds for the last two hours.
+    const gone = Array.from({ length: 359 }, (_, index) =>
+      stopTime(`GONE${index}`, hms(8, 0) + (index + 1) * 20),
+    );
+    const { service } = createService(weekdayTimetable([...gone, stopTime('NEXT', hms(10, 5))]));
+
+    const result = await service.getArrivals('S1', 10, now);
+
+    expect(result.arrivals.map((arrival) => arrival.tripId)).toEqual(['NEXT']);
   });
 
   it('applies calendar_dates exceptions', async () => {
