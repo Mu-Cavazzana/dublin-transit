@@ -64,12 +64,10 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Apply database migrations
-        run: npm run prisma:deploy -w apps/api
-
       - name: Unit tests
         run: npm test
 
+      # Creates and migrates its own dublin_transit_test database.
       - name: E2E tests
         run: npm run test:e2e -w apps/api
 

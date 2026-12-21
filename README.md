@@ -279,6 +279,14 @@ curl "http://localhost:3000/stops?bbox=-6.265,53.344,-6.255,53.350"
 | `npm run gtfs:import -w apps/api` | Download and import the static GTFS timetable  |
 | `npm run build`                   | Build all workspaces                           |
 
+### End-to-end tests
+
+`npm run test:e2e -w apps/api` needs PostgreSQL and Redis running (`docker compose up -d`). The
+tests never touch your imported timetable: they create a separate `dublin_transit_test`
+database (your `DATABASE_URL` with `_test` added), apply the migrations to it, and use Redis
+database 1. Set `TEST_DATABASE_URL` or `TEST_REDIS_URL` to use other servers; the test
+database's name must end with `_test`.
+
 ## Security
 
 The NTA API key lives only in your local `.env` file, which is ignored by Git.
