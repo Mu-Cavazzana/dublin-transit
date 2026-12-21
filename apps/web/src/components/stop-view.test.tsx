@@ -17,6 +17,7 @@ const arrival = (overrides: Partial<Arrival>): Arrival => ({
   tripId: 'T1',
   route: { id: 'R46A', shortName: '46A', longName: null, type: 3 },
   headsign: 'Dún Laoghaire',
+  direction: null,
   status: 'realtime',
   scheduledArrival: at(2),
   expectedArrival: at(3, 57),
@@ -33,6 +34,7 @@ const board = (arrivals: Arrival[]): StopArrivals => ({
     lat: 53.34622,
     lon: -6.25929,
   },
+  luas: null,
   generatedAt: NOW.toISOString(),
   realtimeUpdatedAt: NOW.toISOString(),
   arrivals,
@@ -105,6 +107,38 @@ describe('StopView', () => {
     expect(rows[0]).toHaveTextContent('11min');
     expect(rows[1]).toHaveTextContent('Cancelled');
     expect(rows[1]).toHaveTextContent('22:59');
+  });
+
+  it('lists the trams of a live Luas forecast', async () => {
+    const tram = (direction: 'inbound' | 'outbound', headsign: string, minutes: number) =>
+      arrival({
+        tripId: null,
+        route: { id: 'GREEN', shortName: 'Green', longName: null, type: 0 },
+        headsign,
+        direction,
+        scheduledArrival: null,
+        expectedArrival: at(minutes),
+        delaySeconds: null,
+        minutes,
+      });
+    fetchMock.mockResolvedValue(
+      Response.json({
+        ...board([
+          tram('outbound', 'Brides Glen', 2),
+          tram('inbound', 'Broombridge', 4),
+          tram('outbound', 'Brides Glen', 9),
+        ]),
+        luas: { code: 'RAN', line: 'green', message: 'Green Line services operating normally' },
+      }),
+    );
+    await renderStop();
+
+    const next = screen.getByRole('region', { name: /Next: Green to Brides Glen, 2 min/ });
+    expect(within(next).getByText('Live')).toBeInTheDocument();
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Broombridge');
+    expect(rows[1]).toHaveTextContent('Brides Glen');
   });
 
   it('counts down every second', async () => {

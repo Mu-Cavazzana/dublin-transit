@@ -50,12 +50,19 @@ export function searchStops(query: string, signal?: AbortSignal): Promise<StopLi
 
 export type ArrivalStatus = 'realtime' | 'scheduled' | 'canceled' | 'skipped';
 
+export type LuasLine = 'red' | 'green';
+export type LuasDirection = 'inbound' | 'outbound';
+
 export interface Arrival {
-  tripId: string;
+  /** Null for a live Luas forecast, which does not name the trip. */
+  tripId: string | null;
   route: { id: string; shortName: string | null; longName: string | null; type: number };
   headsign: string | null;
+  /** Inbound (towards the city centre) or outbound, for a live Luas forecast. */
+  direction: LuasDirection | null;
   status: ArrivalStatus;
-  scheduledArrival: string;
+  /** Null for a live Luas forecast, which has no timetable behind it. */
+  scheduledArrival: string | null;
   expectedArrival: string;
   /** Seconds late (positive) or early (negative), or null without realtime data. */
   delaySeconds: number | null;
@@ -64,9 +71,20 @@ export interface Arrival {
 
 export interface StopArrivals {
   stop: { id: string; code: string | null; name: string; lat: number; lon: number };
+  /** Set at a Luas stop; message is the line's service message from the live forecast. */
+  luas: { code: string; line: LuasLine; message: string | null } | null;
   generatedAt: string;
   realtimeUpdatedAt: string | null;
   arrivals: Arrival[];
+}
+
+/** A key that tells arrivals in one response apart. */
+export function arrivalKey(arrival: Arrival): string {
+  return [
+    arrival.tripId ?? arrival.direction ?? '',
+    arrival.headsign ?? '',
+    arrival.scheduledArrival ?? arrival.expectedArrival,
+  ].join('|');
 }
 
 /** Next arrivals at a stop, with realtime predictions where the feed has them. */

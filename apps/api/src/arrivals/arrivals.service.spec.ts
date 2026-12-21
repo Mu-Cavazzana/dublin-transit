@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import type { CachedForecast, LuasForecastService } from '../luas/luas-forecast.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RealtimeTripUpdate } from '../realtime/gtfs-realtime-decoder';
 import type { RealtimeCacheService } from '../realtime/realtime-cache.service';
@@ -43,7 +44,15 @@ function createPrisma(timetable: FakeTimetable) {
       findMany: jest.fn().mockResolvedValue([]),
     },
     luasPlatform: {
-      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
+    route: {
+      findFirst: jest.fn().mockResolvedValue({
+        id: '10000_GREEN_g_a',
+        shortName: 'Green',
+        longName: 'Parnell - Brides Glen',
+        type: 0,
+      }),
     },
     calendar: {
       findMany: jest.fn(({ where }: { where: Record<string, unknown> }) =>
@@ -112,11 +121,13 @@ function createService(timetable: FakeTimetable, updates: RealtimeTripUpdate[] =
     ),
     getFeedTimestamp: jest.fn().mockResolvedValue(epoch('2026-12-17T09:59:30Z')),
   };
+  const luasForecasts = { getForecast: jest.fn().mockResolvedValue(null) };
   const service = new ArrivalsService(
     prisma as unknown as PrismaService,
     realtime as unknown as RealtimeCacheService,
+    luasForecasts as unknown as LuasForecastService,
   );
-  return { service, prisma, realtime };
+  return { service, prisma, realtime, luasForecasts };
 }
 
 const stopTime = (tripId: string, arrivalSeconds: number, serviceId = 'WEEKDAY') => ({
@@ -169,6 +180,7 @@ describe('ArrivalsService', () => {
       tripId: 'LATE',
       route: { id: '46A', shortName: '46A', longName: null, type: 3 },
       headsign: 'Dun Laoghaire',
+      direction: null,
       status: 'realtime',
       scheduledArrival: '2026-12-17T10:05:00.000Z',
       expectedArrival: '2026-12-17T10:07:00.000Z',
@@ -251,19 +263,113 @@ describe('ArrivalsService', () => {
     expect(where.stopId.in).toEqual(['S1', 'S1A', 'S1B']);
   });
 
-  it('looks at both platforms of a Luas stop', async () => {
-    const { service, prisma } = createService(weekdayTimetable([]));
-    // The platforms of the Luas stop that S1 belongs to, S1 included.
-    prisma.luasPlatform.findMany.mockResolvedValue([{ stopId: 'S1' }, { stopId: 'S2' }]);
+  describe('at a Luas stop', () => {
+    // S1 and S2 are the two platforms of Ranelagh.
+    const luasLink = {
+      luasStop: { code: 'RAN', line: 'green', platforms: [{ stopId: 'S1' }, { stopId: 'S2' }] },
+    };
+    const forecast: CachedForecast = {
+      stopCode: 'RAN',
+      stopName: 'Ranelagh',
+      message: 'Green Line services operating normally',
+      // Fetched 15 seconds ago.
+      fetchedAt: now - 15,
+      trams: [
+        { direction: 'inbound', destination: 'Broombridge', dueMinutes: 0 },
+        { direction: 'inbound', destination: 'Parnell', dueMinutes: 4 },
+        { direction: 'outbound', destination: 'Brides Glen', dueMinutes: 2 },
+      ],
+    };
 
-    await service.getArrivals('S1', 10, now);
+    it('lists the trams of the live forecast, soonest first', async () => {
+      const { service, prisma, luasForecasts } = createService(weekdayTimetable([]));
+      prisma.luasPlatform.findUnique.mockResolvedValue(luasLink);
+      luasForecasts.getForecast.mockResolvedValue(forecast);
 
-    expect(prisma.luasPlatform.findMany).toHaveBeenCalledWith({
-      where: { luasStop: { platforms: { some: { stopId: 'S1' } } } },
-      select: { stopId: true },
+      const result = await service.getArrivals('S1', 10, now);
+
+      expect(luasForecasts.getForecast).toHaveBeenCalledWith('RAN');
+      expect(result.luas).toEqual({
+        code: 'RAN',
+        line: 'green',
+        message: 'Green Line services operating normally',
+      });
+      expect(result.realtimeUpdatedAt).toBe('2026-12-17T09:59:45.000Z');
+      expect(
+        result.arrivals.map(({ headsign, direction, minutes }) => [headsign, direction, minutes]),
+      ).toEqual([
+        ['Broombridge', 'inbound', 0],
+        ['Brides Glen', 'outbound', 1],
+        ['Parnell', 'inbound', 3],
+      ]);
+      expect(result.arrivals[1]).toEqual({
+        tripId: null,
+        route: {
+          id: '10000_GREEN_g_a',
+          shortName: 'Green',
+          longName: 'Parnell - Brides Glen',
+          type: 0,
+        },
+        headsign: 'Brides Glen',
+        direction: 'outbound',
+        status: 'realtime',
+        scheduledArrival: null,
+        expectedArrival: '2026-12-17T10:01:45.000Z',
+        delaySeconds: null,
+        minutes: 1,
+      });
+      expect(prisma.stopTime.findMany).not.toHaveBeenCalled();
     });
-    const { where } = prisma.stopTime.findMany.mock.calls[0][0];
-    expect(where.stopId.in).toEqual(['S1', 'S2']);
+
+    it('cuts the forecast at the limit', async () => {
+      const { service, prisma, luasForecasts } = createService(weekdayTimetable([]));
+      prisma.luasPlatform.findUnique.mockResolvedValue(luasLink);
+      luasForecasts.getForecast.mockResolvedValue(forecast);
+
+      const result = await service.getArrivals('S1', 2, now);
+
+      expect(result.arrivals.map((arrival) => arrival.headsign)).toEqual([
+        'Broombridge',
+        'Brides Glen',
+      ]);
+    });
+
+    it('names the line itself when the timetable has no route for it', async () => {
+      const { service, prisma, luasForecasts } = createService(weekdayTimetable([]));
+      prisma.luasPlatform.findUnique.mockResolvedValue(luasLink);
+      prisma.route.findFirst.mockResolvedValue(null);
+      luasForecasts.getForecast.mockResolvedValue(forecast);
+
+      const result = await service.getArrivals('S1', 10, now);
+
+      expect(result.arrivals[0].route).toEqual({
+        id: 'LUAS_GREEN',
+        shortName: 'Green',
+        longName: null,
+        type: 0,
+      });
+    });
+
+    it('falls back to the timetable of both platforms without a forecast', async () => {
+      const { service, prisma } = createService(weekdayTimetable([stopTime('T1', hms(10, 10))]));
+      prisma.luasPlatform.findUnique.mockResolvedValue(luasLink);
+
+      const result = await service.getArrivals('S1', 10, now);
+
+      expect(result.luas).toEqual({ code: 'RAN', line: 'green', message: null });
+      expect(result.arrivals.map((arrival) => arrival.tripId)).toEqual(['T1']);
+      const { where } = prisma.stopTime.findMany.mock.calls[0][0];
+      expect(where.stopId.in).toEqual(['S1', 'S2']);
+    });
+  });
+
+  it('says a bus stop is not a Luas stop', async () => {
+    const { service, luasForecasts } = createService(weekdayTimetable([]));
+
+    const result = await service.getArrivals('S1', 10, now);
+
+    expect(result.luas).toBeNull();
+    expect(luasForecasts.getForecast).not.toHaveBeenCalled();
   });
 
   it('throws NotFoundException for an unknown stop', async () => {

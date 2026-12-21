@@ -138,6 +138,7 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
 
     expect(response.body).toEqual({
       stop: { id: 'E2E_STATION', code: null, name: 'Test Station', lat: 53.35, lon: -6.26 },
+      luas: null,
       generatedAt: '2026-12-17T10:00:00.000Z',
       realtimeUpdatedAt: '2026-12-17T09:59:30.000Z',
       arrivals: [
@@ -145,6 +146,7 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
           tripId: 'E2E_T2',
           route: { id: 'E2E_ROUTE', shortName: '46A', longName: null, type: 3 },
           headsign: 'Dun Laoghaire',
+          direction: null,
           status: 'scheduled',
           scheduledArrival: '2026-12-17T10:12:00.000Z',
           expectedArrival: '2026-12-17T10:12:00.000Z',
@@ -155,6 +157,7 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
           tripId: 'E2E_T1',
           route: { id: 'E2E_ROUTE', shortName: '46A', longName: null, type: 3 },
           headsign: 'Dun Laoghaire',
+          direction: null,
           status: 'realtime',
           scheduledArrival: '2026-12-17T10:10:00.000Z',
           expectedArrival: '2026-12-17T10:14:00.000Z',

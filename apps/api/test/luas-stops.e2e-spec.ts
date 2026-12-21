@@ -1,11 +1,15 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import type Redis from 'ioredis';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
+import type { StopArrivals } from '../src/arrivals/arrivals.service';
+import { forecastKey } from '../src/luas/luas-forecast.service';
 import { LuasModule } from '../src/luas/luas.module';
 import { LuasStopsService } from '../src/luas/luas-stops.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { REDIS_CLIENT } from '../src/redis/redis.constants';
 import type { StopList } from '../src/stops/stops.service';
 
 // A made-up Luas line in the Atlantic, far from any real stop, so imported data cannot interfere.
@@ -14,6 +18,22 @@ const LUAS_XML =
   '<stop abrev="ZQA" isParkRide="0" isCycleRide="1" lat="50.1" long="-20.0">Zzqx Luas Alpha</stop>' +
   '<stop abrev="ZQB" isParkRide="1" isCycleRide="0" lat="50.12" long="-20.0">Zzqx Luas Beta</stop>' +
   '</line></stops>';
+const FORECAST_XML =
+  '<stopInfo created="2026-12-17T10:00:00" stop="Zzqx Luas Alpha" stopAbv="ZQA">' +
+  '<message>Green Line services operating normally</message>' +
+  '<direction name="Inbound"><tram dueMins="5" destination="Alpha" /></direction>' +
+  '<direction name="Outbound"><tram dueMins="DUE" destination="Beta" />' +
+  '<tram dueMins="12" destination="Beta" /></direction></stopInfo>';
+
+/** Answers like the Luas API: the stop list, or the forecast of Alpha. */
+const luasApi = (input: string | URL | Request) =>
+  Promise.resolve(
+    new Response(
+      String(input instanceof Request ? input.url : input).includes('action=forecast')
+        ? FORECAST_XML
+        : LUAS_XML,
+    ),
+  );
 
 // Thursday 17 December 2026, 10:00 in Dublin (GMT in winter).
 const NOW = Date.parse('2026-12-17T10:00:00Z');
@@ -25,9 +45,11 @@ describe('Luas stops (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   let luas: LuasStopsService;
+  let redis: Redis;
 
   async function clean(): Promise<void> {
     await prisma.luasStop.deleteMany();
+    await redis.del(forecastKey('ZQA'), forecastKey('ZQB'));
     await prisma.agency.deleteMany({ where: { id: { startsWith: 'E2E_LUAS_' } } });
     await prisma.stop.deleteMany({ where: { id: { startsWith: 'E2E_LUAS_' } } });
     await prisma.calendar.deleteMany({ where: { serviceId: { startsWith: 'E2E_LUAS_' } } });
@@ -44,6 +66,7 @@ describe('Luas stops (e2e)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     luas = app.get(LuasStopsService);
+    redis = app.get(REDIS_CLIENT);
     await clean();
 
     // Alpha has one platform per direction; Beta has one; a bus stop sits next to Alpha.
@@ -106,7 +129,7 @@ describe('Luas stops (e2e)', () => {
       ].map(({ time, ...row }) => ({ ...row, arrivalSeconds: time, departureSeconds: time })),
     });
 
-    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(LUAS_XML));
+    jest.spyOn(globalThis, 'fetch').mockImplementation(luasApi);
     await luas.refresh();
   });
 
@@ -200,7 +223,7 @@ describe('Luas stops (e2e)', () => {
   });
 
   it.each(['E2E_LUAS_A1', 'E2E_LUAS_A2'])(
-    'shows trams in both directions from platform %s',
+    'shows the live forecast in both directions from platform %s',
     async (stopId) => {
       jest.spyOn(Date, 'now').mockReturnValue(NOW);
 
@@ -208,10 +231,43 @@ describe('Luas stops (e2e)', () => {
         .get(`/stops/${stopId}/arrivals`)
         .expect(200);
 
-      const arrivals = (response.body as { arrivals: { tripId: string }[] }).arrivals;
-      expect(arrivals.map((arrival) => arrival.tripId)).toEqual(['E2E_LUAS_IN', 'E2E_LUAS_OUT']);
+      const body = response.body as StopArrivals;
+      expect(body.luas).toEqual({
+        code: 'ZQA',
+        line: 'green',
+        message: 'Green Line services operating normally',
+      });
+      expect(body.realtimeUpdatedAt).toBe('2026-12-17T10:00:00.000Z');
+      expect(
+        body.arrivals.map(({ headsign, direction, minutes, status, tripId }) => [
+          headsign,
+          direction,
+          minutes,
+          status,
+          tripId,
+        ]),
+      ).toEqual([
+        ['Beta', 'outbound', 0, 'realtime', null],
+        ['Alpha', 'inbound', 5, 'realtime', null],
+        ['Beta', 'outbound', 12, 'realtime', null],
+      ]);
+      expect(body.arrivals[0].route).toMatchObject({ shortName: 'Green', type: 0 });
     },
   );
+
+  it('falls back to the timetable of both platforms when the Luas API fails', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(NOW);
+    await redis.del(forecastKey('ZQA'));
+    jest.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('fetch failed'));
+
+    const response = await request(app.getHttpServer())
+      .get('/stops/E2E_LUAS_A1/arrivals')
+      .expect(200);
+
+    const body = response.body as StopArrivals;
+    expect(body.luas).toEqual({ code: 'ZQA', line: 'green', message: null });
+    expect(body.arrivals.map((arrival) => arrival.tripId)).toEqual(['E2E_LUAS_IN', 'E2E_LUAS_OUT']);
+  });
 
   it('links the platforms again after a new timetable', async () => {
     await prisma.stop.delete({ where: { id: 'E2E_LUAS_A2' } });

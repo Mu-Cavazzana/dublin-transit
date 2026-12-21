@@ -83,7 +83,7 @@ Planned improvements that are not tied to a milestone:
 │   │   │   ├── config/      # Environment validation
 │   │   │   ├── gtfs/        # Static GTFS importer (zip streaming, parsers, CLI)
 │   │   │   ├── health/      # GET /health (PostgreSQL and Redis checks)
-│   │   │   ├── luas/        # Luas API client, Luas stops and their GTFS platforms
+│   │   │   ├── luas/        # Luas API client, stops, GTFS platforms and live forecasts
 │   │   │   ├── prisma/      # PrismaService
 │   │   │   ├── realtime/    # GTFS-Realtime decoder, NTA client and polling worker
 │   │   │   ├── redis/       # Shared Redis client
@@ -221,6 +221,7 @@ curl "http://localhost:3000/stops/8220DB000319/arrivals?limit=5"
     "lat": 53.34622,
     "lon": -6.25929
   },
+  "luas": null,
   "generatedAt": "2026-12-17T10:00:00.000Z",
   "realtimeUpdatedAt": "2026-12-17T09:59:30.000Z",
   "arrivals": [
@@ -228,6 +229,7 @@ curl "http://localhost:3000/stops/8220DB000319/arrivals?limit=5"
       "tripId": "5249_1001",
       "route": { "id": "5249_119606", "shortName": "46A", "longName": null, "type": 3 },
       "headsign": "Dun Laoghaire",
+      "direction": null,
       "status": "realtime",
       "scheduledArrival": "2026-12-17T10:05:00.000Z",
       "expectedArrival": "2026-12-17T10:07:00.000Z",
@@ -249,6 +251,53 @@ How it works:
   on the same trip carries forward, as the GTFS-Realtime spec describes.
 - Cached predictions expire after five minutes, so if the worker stops, the API falls back
   to the timetable instead of showing old predictions.
+
+### Luas arrivals
+
+At a Luas stop, either platform's id gives the trams in both directions from the live Luas
+forecast instead of the timetable:
+
+```json
+{
+  "stop": {
+    "id": "8220GA00074",
+    "code": "998027",
+    "name": "Ranelagh",
+    "lat": 53.3264,
+    "lon": -6.2562
+  },
+  "luas": { "code": "RAN", "line": "green", "message": "Green Line services operating normally" },
+  "generatedAt": "2026-12-21T18:18:00.000Z",
+  "realtimeUpdatedAt": "2026-12-21T18:17:53.000Z",
+  "arrivals": [
+    {
+      "tripId": null,
+      "route": {
+        "id": "10000_GREEN_g_a",
+        "shortName": "Green",
+        "longName": "Parnell - Brides Glen",
+        "type": 0
+      },
+      "headsign": "Brides Glen",
+      "direction": "outbound",
+      "status": "realtime",
+      "scheduledArrival": null,
+      "expectedArrival": "2026-12-21T18:18:53.000Z",
+      "delaySeconds": null,
+      "minutes": 0
+    }
+  ]
+}
+```
+
+- `direction` is `inbound` (towards the city centre) or `outbound`. `message` is the line's
+  service message, such as a disruption notice.
+- A forecast gives the time of arrival, not a delay, and names no trip, so `tripId`,
+  `scheduledArrival` and `delaySeconds` are `null`.
+- Forecasts are cached in Redis for 20 seconds, so riders on the same stop share one call to
+  the Luas API.
+- If the Luas API fails, the stop shows the timetable of both platforms, with `message: null`,
+  and the API waits 15 seconds before asking the Luas API again.
 
 ### Finding stops
 

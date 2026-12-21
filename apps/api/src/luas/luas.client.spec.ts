@@ -6,7 +6,9 @@ import { LuasClient, LuasRequestError } from './luas.client';
 import { LuasParseError } from './luas-xml';
 
 const URL = 'https://luas.example.test/xml/get.ashx';
-const STOPS_XML = readFileSync(resolve(__dirname, '../../test/fixtures/luas/stops.xml'), 'utf8');
+const fixture = (name: string) =>
+  readFileSync(resolve(__dirname, '../../test/fixtures/luas', name), 'utf8');
+const STOPS_XML = fixture('stops.xml');
 
 function createClient(): LuasClient {
   const values: Partial<Env> = { LUAS_API_URL: URL };
@@ -34,6 +36,16 @@ describe('LuasClient', () => {
     expect(stops).toHaveLength(7);
     const [url] = fetchMock.mock.calls[0];
     expect((url as URL).href).toBe(`${URL}?action=stops&encrypt=false`);
+  });
+
+  it('asks for the forecast of a stop and parses it', async () => {
+    fetchMock.mockResolvedValue(new Response(fixture('forecast-ran.xml')));
+
+    const forecast = await createClient().fetchForecast('RAN');
+
+    expect(forecast.trams).toHaveLength(7);
+    const [url] = fetchMock.mock.calls[0];
+    expect((url as URL).href).toBe(`${URL}?action=forecast&stop=RAN&encrypt=false`);
   });
 
   it('throws on an error status', async () => {
