@@ -34,7 +34,11 @@ function createPrisma(timetable: FakeTimetable) {
   return {
     stop: {
       findUnique: jest.fn(({ where }: { where: { id: string } }) =>
-        Promise.resolve(where.id === 'S1' ? { id: 'S1', code: '1234', name: 'Main St' } : null),
+        Promise.resolve(
+          where.id === 'S1'
+            ? { id: 'S1', code: '1234', name: 'Main St', lat: 53.35, lon: -6.26 }
+            : null,
+        ),
       ),
       findMany: jest.fn().mockResolvedValue([]),
     },
@@ -142,7 +146,13 @@ describe('ArrivalsService', () => {
 
     const result = await service.getArrivals('S1', 10, now);
 
-    expect(result.stop).toEqual({ id: 'S1', code: '1234', name: 'Main St' });
+    expect(result.stop).toEqual({
+      id: 'S1',
+      code: '1234',
+      name: 'Main St',
+      lat: 53.35,
+      lon: -6.26,
+    });
     expect(result.generatedAt).toBe('2026-12-17T10:00:00.000Z');
     expect(result.realtimeUpdatedAt).toBe('2026-12-17T09:59:30.000Z');
     expect(result.arrivals.map(({ tripId, minutes, status }) => [tripId, minutes, status])).toEqual(

@@ -6,27 +6,26 @@ import { useNow } from '@/hooks/use-now';
 import { useStopArrivals } from '@/hooks/use-stop-arrivals';
 import type { Arrival, StopArrivals } from '@/lib/api';
 import {
+  CLOCK_SECONDS,
   describeStatus,
   formatAge,
   formatClock,
   formatCountdown,
   formatWhen,
-  CLOCK_SECONDS,
   type StatusTone,
 } from '@/lib/format';
+import { BackIcon } from './icons';
+import { StopsMap } from './stops-map';
+import { RouteBadge } from './ui';
 
 /** An arrival stays listed for this long after its expected time, in case the bus is late. */
 const GRACE_MS = 30_000;
+const STOP_ZOOM = 16;
 
-const toneColor: Record<StatusTone, string> = {
+const toneColour: Record<StatusTone, string> = {
   live: 'text-live',
   scheduled: 'text-muted',
   problem: 'text-danger',
-};
-const toneDot: Record<StatusTone, string> = {
-  live: 'bg-live',
-  scheduled: 'bg-muted',
-  problem: 'bg-danger',
 };
 
 export function StopView({ params }: { params: Promise<{ id: string }> }) {
@@ -50,7 +49,7 @@ export function StopView({ params }: { params: Promise<{ id: string }> }) {
         <button
           type="button"
           onClick={retry}
-          className="mt-4 flex h-11 items-center self-start rounded-full bg-ink px-5 font-semibold text-white"
+          className="mt-4 flex h-12 items-center self-start rounded-xl bg-ink px-5 font-semibold text-white"
         >
           Try again
         </button>
@@ -90,56 +89,69 @@ function ArrivalsBoard({
     (arrival) => arrival.status === 'realtime' || arrival.status === 'scheduled',
   );
   const rest = upcoming.filter((arrival) => arrival !== next);
+  const { stop } = data;
 
   return (
     <main className="mx-auto flex w-full max-w-xl flex-1 flex-col">
-      <header className="flex flex-col gap-4 bg-ink px-5 pt-5 pb-6 text-white sm:mt-4 sm:rounded-3xl">
-        <BackLink />
-        <div className="flex flex-col gap-1.5">
-          <p className="text-[13px] tracking-wide text-[#b9c2cf]">
-            {data.stop.code ? `STOP ${data.stop.code}` : 'STATION'}
-          </p>
-          <h1 className="font-display text-[30px] leading-[1.1] font-semibold tracking-tight">
-            {data.stop.name}
+      <div className="relative h-[240px] shrink-0 bg-surface">
+        <StopsMap
+          label={`Map showing ${stop.name}`}
+          className="absolute inset-0"
+          interactive={false}
+          initialCentre={[stop.lon, stop.lat]}
+          initialZoom={STOP_ZOOM}
+          stops={[{ ...stop, isStation: false }]}
+          selectedId={stop.id}
+        />
+        <Link
+          href="/"
+          aria-label="Back to the map"
+          className="absolute top-4 left-4 flex size-11 items-center justify-center rounded-full bg-white shadow-float"
+        >
+          <BackIcon size={22} />
+        </Link>
+      </div>
+
+      <div className="relative z-10 -mt-5 flex flex-1 flex-col gap-3.5 rounded-t-[20px] bg-paper px-4 pt-2.5 pb-8 shadow-sheet">
+        <span aria-hidden="true" className="h-[5px] w-10 self-center rounded-full bg-[#d6d6d6]" />
+        <div className="flex flex-col gap-1">
+          <h1 className="font-display text-[28px] leading-tight font-bold tracking-tight">
+            {stop.name}
           </h1>
+          <p className="text-[15px] text-muted">{stop.code ? `Stop ${stop.code}` : 'Station'}</p>
         </div>
+
         {next ? (
           <NextArrival arrival={next} seconds={secondsUntil(next)} />
         ) : (
-          <p className="rounded-2xl bg-white/10 p-4 text-[15px]">
+          <p className="rounded-2xl bg-surface p-4 text-[15px]">
             No buses or trams in the next two hours.
           </p>
         )}
-      </header>
 
-      <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
-        <h2 className="text-[13px] font-semibold tracking-[0.08em] text-muted uppercase">
-          Next arrivals
-        </h2>
-        <p className="flex items-center gap-2 text-xs text-muted">
-          <span
-            aria-hidden="true"
-            className={`size-2 rounded-full ${stale ? 'bg-danger' : 'bg-live motion-safe:animate-pulse'}`}
-          />
-          {stale
-            ? `Offline · updated ${formatAge((now - receivedAt) / 1000)}`
-            : `Updated ${formatAge((now - receivedAt) / 1000)}`}
-        </p>
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="font-display text-lg font-bold">Next arrivals</h2>
+          <p className={`text-[13px] ${stale ? 'text-danger' : 'text-muted'}`}>
+            {stale
+              ? `Offline · updated ${formatAge((now - receivedAt) / 1000)}`
+              : `Updated ${formatAge((now - receivedAt) / 1000)}`}
+          </p>
+        </div>
+
+        {rest.length > 0 ? (
+          <ul className="-mt-1.5 flex flex-col">
+            {rest.map((arrival) => (
+              <ArrivalRow
+                key={`${arrival.tripId}-${arrival.scheduledArrival}`}
+                arrival={arrival}
+                seconds={secondsUntil(arrival)}
+              />
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted">No other arrivals in the next two hours.</p>
+        )}
       </div>
-
-      {rest.length > 0 ? (
-        <ul className="flex flex-col gap-2 px-5 pb-8">
-          {rest.map((arrival) => (
-            <ArrivalRow
-              key={`${arrival.tripId}-${arrival.scheduledArrival}`}
-              arrival={arrival}
-              seconds={secondsUntil(arrival)}
-            />
-          ))}
-        </ul>
-      ) : (
-        <p className="px-5 pb-8 text-sm text-muted">No other arrivals in the next two hours.</p>
-      )}
     </main>
   );
 }
@@ -151,20 +163,28 @@ function NextArrival({ arrival, seconds }: { arrival: Arrival; seconds: number }
   return (
     <section
       aria-label={`Next: ${arrival.route.shortName ?? ''} to ${arrival.headsign ?? 'unknown'}, ${minutes} min`}
-      className="flex items-end justify-between gap-3 rounded-2xl bg-bus p-4 text-ink"
+      className="flex items-center justify-between gap-3 rounded-2xl bg-ink p-4 text-white"
     >
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex items-center gap-2">
-          <RouteBadge route={arrival.route} large />
-          <span className="truncate text-[15px] font-semibold">{arrival.headsign}</span>
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex items-center gap-2.5">
+          <RouteBadge route={arrival.route} tone="inverse" size="lg" />
+          <span className="truncate font-semibold">{arrival.headsign}</span>
         </div>
-        <span className="text-[13px]">{status.label}</span>
+        <span className="flex items-center gap-2 text-[13px] text-[#cfcfcf]">
+          {status.tone === 'live' && (
+            <span aria-hidden="true" className="relative size-2">
+              <span className="absolute inset-0 rounded-full bg-live-bright" />
+              <span className="absolute inset-0 rounded-full bg-live-bright motion-safe:animate-ping" />
+            </span>
+          )}
+          {status.label}
+        </span>
       </div>
       <div aria-hidden="true" className="flex shrink-0 flex-col items-end">
-        <span className="font-display text-[44px] leading-none font-bold tracking-tight tabular-nums">
+        <span className="font-display text-[40px] leading-none font-extrabold tracking-tight tabular-nums">
           {later ? formatClock(arrival.expectedArrival) : formatCountdown(seconds)}
         </span>
-        <span className="text-xs font-medium">{later ? 'expected' : 'min : sec'}</span>
+        <span className="text-xs text-[#cfcfcf]">{later ? 'expected' : 'min : sec'}</span>
       </div>
     </section>
   );
@@ -175,26 +195,23 @@ function ArrivalRow({ arrival, seconds }: { arrival: Arrival; seconds: number })
   const gone = arrival.status === 'canceled' || arrival.status === 'skipped';
   const time = formatWhen(seconds, arrival.expectedArrival);
   return (
-    <li className="flex items-center gap-3 rounded-2xl border border-line bg-card px-3.5 py-3">
+    <li className="flex min-h-16 items-center gap-3.5 border-b border-line py-2">
       <RouteBadge route={arrival.route} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={`truncate text-[15px] font-semibold ${gone ? 'line-through' : ''}`}>
+        <span className={`truncate font-semibold ${gone ? 'line-through' : ''}`}>
           {arrival.headsign ?? arrival.route.longName ?? 'Unknown destination'}
         </span>
-        <span className={`flex items-center gap-1.5 text-xs ${toneColor[status.tone]}`}>
-          <span aria-hidden="true" className={`size-[7px] rounded-full ${toneDot[status.tone]}`} />
-          {status.label}
-        </span>
+        <span className={`text-[13px] font-medium ${toneColour[status.tone]}`}>{status.label}</span>
       </div>
       <div className="flex shrink-0 flex-col items-end">
         {gone ? (
           <>
-            <span className="font-display text-[22px] leading-none font-bold">–</span>
+            <span className="font-display text-lg leading-tight font-bold">–</span>
             <span className="text-xs text-muted">{formatClock(arrival.scheduledArrival)}</span>
           </>
         ) : (
           <>
-            <span className="font-display text-[22px] leading-none font-bold tabular-nums">
+            <span className="font-display text-lg leading-tight font-bold tabular-nums">
               {time.value}
             </span>
             {time.unit && <span className="text-xs text-muted">{time.unit}</span>}
@@ -205,49 +222,17 @@ function ArrivalRow({ arrival, seconds }: { arrival: Arrival; seconds: number })
   );
 }
 
-function RouteBadge({ route, large = false }: { route: Arrival['route']; large?: boolean }) {
-  return (
-    <span
-      className={`shrink-0 rounded-lg bg-ink text-center font-display font-bold text-white ${
-        large ? 'px-2.5 py-0.5 text-lg' : 'min-w-[46px] px-1.5 py-1 text-base'
-      }`}
-    >
-      {route.shortName ?? route.id}
-    </span>
-  );
-}
-
-function BackLink() {
-  return (
-    <Link
-      href="/"
-      aria-label="Back to search"
-      className="-ml-2.5 flex size-11 items-center justify-center rounded-xl hover:bg-white/10"
-    >
-      <svg
-        width="22"
-        height="22"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M15 5l-7 7 7 7" />
-      </svg>
-    </Link>
-  );
-}
-
 function Message({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-3 px-5 pt-5">
-      <Link href="/" className="-ml-1 flex h-11 items-center gap-1 self-start font-semibold">
-        ← Search stops
+    <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-3 px-4 pt-4">
+      <Link
+        href="/"
+        aria-label="Back to the map"
+        className="-ml-2 flex size-11 items-center justify-center rounded-full hover:bg-surface"
+      >
+        <BackIcon size={24} />
       </Link>
-      <h1 className="font-display text-[26px] font-semibold tracking-tight">{title}</h1>
+      <h1 className="font-display text-[26px] font-bold tracking-tight">{title}</h1>
       <div className="flex flex-col text-muted">{children}</div>
     </main>
   );
@@ -257,13 +242,12 @@ export function StopViewSkeleton() {
   return (
     <main aria-busy="true" className="mx-auto flex w-full max-w-xl flex-1 flex-col">
       <span className="sr-only">Loading arrivals…</span>
-      <div className="flex h-[260px] flex-col justify-end gap-4 bg-ink px-5 pb-6 sm:mt-4 sm:rounded-3xl">
-        <div className="h-8 w-2/3 rounded-lg bg-white/10" />
-        <div className="h-[88px] rounded-2xl bg-white/10" />
-      </div>
-      <div className="flex flex-col gap-2 px-5 pt-12">
+      <div className="h-[240px] bg-surface" />
+      <div className="relative -mt-5 flex flex-col gap-3.5 rounded-t-[20px] bg-paper px-4 pt-8">
+        <div className="h-8 w-2/3 rounded-lg bg-surface" />
+        <div className="h-[86px] rounded-2xl bg-surface" />
         {[0, 1, 2, 3].map((row) => (
-          <div key={row} className="h-[66px] rounded-2xl border border-line bg-card" />
+          <div key={row} className="h-14 rounded-lg bg-surface" />
         ))}
       </div>
     </main>

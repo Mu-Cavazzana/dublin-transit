@@ -5,6 +5,9 @@ import { REFRESH_MS } from '@/hooks/use-stop-arrivals';
 import type { Arrival, StopArrivals } from '@/lib/api';
 import { StopView } from './stop-view';
 
+// MapLibre needs WebGL, which jsdom does not have.
+vi.mock('./stops-map', () => ({ StopsMap: () => null }));
+
 const NOW = new Date('2026-12-21T22:40:00Z');
 const at = (minutes: number, seconds = 0) =>
   new Date(NOW.getTime() + minutes * 60_000 + seconds * 1000).toISOString();
@@ -22,7 +25,13 @@ const arrival = (overrides: Partial<Arrival>): Arrival => ({
 });
 
 const board = (arrivals: Arrival[]): StopArrivals => ({
-  stop: { id: '8220DB000319', code: '319', name: 'Westmoreland Street' },
+  stop: {
+    id: '8220DB000319',
+    code: '319',
+    name: 'Westmoreland Street',
+    lat: 53.34622,
+    lon: -6.25929,
+  },
   generatedAt: NOW.toISOString(),
   realtimeUpdatedAt: NOW.toISOString(),
   arrivals,

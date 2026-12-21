@@ -137,7 +137,7 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
       .expect(200);
 
     expect(response.body).toEqual({
-      stop: { id: 'E2E_STATION', code: null, name: 'Test Station' },
+      stop: { id: 'E2E_STATION', code: null, name: 'Test Station', lat: 53.35, lon: -6.26 },
       generatedAt: '2026-12-17T10:00:00.000Z',
       realtimeUpdatedAt: '2026-12-17T09:59:30.000Z',
       arrivals: [

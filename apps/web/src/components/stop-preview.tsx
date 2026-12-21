@@ -1,0 +1,111 @@
+'use client';
+
+import Link from 'next/link';
+import { useNow } from '@/hooks/use-now';
+import { useStopArrivals } from '@/hooks/use-stop-arrivals';
+import type { StopSummary } from '@/lib/api';
+import { formatWhen } from '@/lib/format';
+import { CloseIcon } from './icons';
+import { RouteBadge } from './ui';
+
+/** How many arrivals the map preview shows. */
+const PREVIEW_COUNT = 3;
+
+/** A stop picked on the map: its next arrivals and a link to all of them. */
+export function StopPreview({
+  stop,
+  subtitle,
+  onClose,
+}: {
+  stop: StopSummary;
+  subtitle: string;
+  onClose: () => void;
+}) {
+  const { state } = useStopArrivals(stop.id);
+  const now = useNow();
+
+  return (
+    <div className="flex flex-col gap-3.5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h1 className="font-display text-[22px] leading-tight font-bold tracking-tight">
+            {stop.name}
+          </h1>
+          <p className="text-sm text-muted">{subtitle}</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close stop"
+          className="flex size-11 shrink-0 items-center justify-center rounded-full bg-surface"
+        >
+          <CloseIcon size={18} />
+        </button>
+      </div>
+
+      <div aria-live="polite">
+        {state.status === 'loading' && (
+          <div className="flex gap-2" aria-label="Loading arrivals">
+            {[0, 1, 2].map((key) => (
+              <div key={key} className="h-[88px] flex-1 rounded-xl bg-surface" />
+            ))}
+          </div>
+        )}
+        {(state.status === 'error' || state.status === 'not-found') && (
+          <p className="text-sm text-danger">Could not load the arrivals for this stop.</p>
+        )}
+        {state.status === 'ready' &&
+          (() => {
+            const serverNow = now + state.clockOffsetMs;
+            const next = state.data.arrivals
+              .filter(
+                (arrival) =>
+                  (arrival.status === 'realtime' || arrival.status === 'scheduled') &&
+                  Date.parse(arrival.expectedArrival) > serverNow - 30_000,
+              )
+              .slice(0, PREVIEW_COUNT);
+            if (next.length === 0) {
+              return <p className="text-sm text-muted">No buses or trams in the next two hours.</p>;
+            }
+            return (
+              <ul className="flex gap-2">
+                {next.map((arrival) => {
+                  const when = formatWhen(
+                    (Date.parse(arrival.expectedArrival) - serverNow) / 1000,
+                    arrival.expectedArrival,
+                  );
+                  const live = arrival.status === 'realtime';
+                  return (
+                    <li
+                      key={`${arrival.tripId}-${arrival.scheduledArrival}`}
+                      className="flex flex-1 flex-col gap-1.5 rounded-xl bg-surface px-3 py-2.5"
+                    >
+                      <span className="self-start">
+                        <RouteBadge route={arrival.route} tone="dark" size="sm" />
+                      </span>
+                      <span className="font-display text-lg font-bold tabular-nums">
+                        {when.value}
+                        {when.unit && ` ${when.unit}`}
+                      </span>
+                      <span
+                        className={`text-xs font-semibold ${live ? 'text-live' : 'text-muted'}`}
+                      >
+                        {live ? 'Live' : 'Scheduled'}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            );
+          })()}
+      </div>
+
+      <Link
+        href={`/stops/${encodeURIComponent(stop.id)}`}
+        className="flex h-13 items-center justify-center rounded-xl bg-ink font-semibold text-white"
+      >
+        See all arrivals
+      </Link>
+    </div>
+  );
+}

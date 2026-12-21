@@ -56,7 +56,7 @@ Planned improvements that are not tied to a milestone:
 ## Tech stack
 
 - **Backend:** TypeScript, NestJS, Prisma, PostgreSQL, Redis
-- **Frontend:** Next.js, React, Tailwind CSS, Vitest and Testing Library
+- **Frontend:** Next.js, React, Tailwind CSS, MapLibre GL JS, Vitest and Testing Library
 - **Tooling:** Docker Compose, Jest, Playwright, ESLint, Prettier, GitHub Actions
 - **Hosting:** self-hosted with Docker Compose; public instance on the Oracle Cloud Always Free tier _(v1.0)_
 
@@ -67,6 +67,8 @@ Planned improvements that are not tied to a milestone:
 - **GTFS-Realtime** from the National Transport Authority (NTA). Needs a free API key from
   [developer.nationaltransport.ie](https://developer.nationaltransport.ie).
 - **Luas forecasts** from the Luas real-time API _(to be confirmed in v0.4)_.
+- **Map tiles** from [OpenFreeMap](https://openfreemap.org), built from
+  [OpenStreetMap](https://www.openstreetmap.org/copyright) data. Free, with no key or sign-up.
 
 ## Project structure
 
@@ -132,6 +134,10 @@ Then start the web app in another terminal and open http://localhost:3001:
 npm run dev -w apps/web
 ```
 
+The home page is a map of Dublin with the stops on screen listed below it. Tap a stop to see
+its next arrivals, use **Nearby** to jump to where you are, or search a stop by name or number.
+Each stop has its own page with a live countdown that refreshes every 30 seconds.
+
 The web app calls the API at `http://localhost:3000`. To use another server, set
 `NEXT_PUBLIC_API_URL` in `apps/web/.env.local`, and add the web app's address to `WEB_ORIGIN`
 in the API's `.env`.
@@ -185,7 +191,13 @@ curl "http://localhost:3000/stops/8220DB000319/arrivals?limit=5"
 
 ```json
 {
-  "stop": { "id": "8220DB000319", "code": "319", "name": "Example Stop" },
+  "stop": {
+    "id": "8220DB000319",
+    "code": "319",
+    "name": "Westmoreland Street",
+    "lat": 53.34622,
+    "lon": -6.25929
+  },
   "generatedAt": "2026-12-17T10:00:00.000Z",
   "realtimeUpdatedAt": "2026-12-17T09:59:30.000Z",
   "arrivals": [
