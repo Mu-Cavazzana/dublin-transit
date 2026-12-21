@@ -1,24 +1,16 @@
+import type { Arrival, StopArrivals, StopList } from '@dublin-transit/contract';
+
 /** Base URL of the Dublin Transit API. Set NEXT_PUBLIC_API_URL to point at another server. */
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
 
-export type LuasLine = 'red' | 'green';
-export type LuasDirection = 'inbound' | 'outbound';
-
-export interface StopSummary {
-  id: string;
-  code: string | null;
-  name: string;
-  lat: number;
-  lon: number;
-  isStation: boolean;
-  /** Set for a Luas stop, which groups the platforms of both directions. */
-  luas: { code: string; line: LuasLine } | null;
-}
-
-export interface StopList {
-  stops: StopSummary[];
-  truncated: boolean;
-}
+export type {
+  Arrival,
+  LuasDirection,
+  LuasLine,
+  StopArrivals,
+  StopList,
+  StopSummary,
+} from '@dublin-transit/contract';
 
 export class ApiError extends Error {
   constructor(
@@ -69,41 +61,6 @@ export function stopsInArea(bbox: string, signal?: AbortSignal): Promise<StopLis
 export function searchStops(query: string, signal?: AbortSignal): Promise<StopList> {
   const params = new URLSearchParams({ q: query, limit: '10' });
   return getJson<StopList>(`/stops?${params}`, signal);
-}
-
-export type ArrivalStatus = 'realtime' | 'scheduled' | 'canceled' | 'skipped';
-
-export interface Arrival {
-  /** Null for a live Luas forecast, which does not name the trip. */
-  tripId: string | null;
-  route: { id: string; shortName: string | null; longName: string | null; type: number };
-  headsign: string | null;
-  /** Inbound (towards the city centre) or outbound, for a live Luas forecast. */
-  direction: LuasDirection | null;
-  status: ArrivalStatus;
-  /** Null for a live Luas forecast, which has no timetable behind it. */
-  scheduledArrival: string | null;
-  expectedArrival: string;
-  /** Seconds late (positive) or early (negative), or null without realtime data. */
-  delaySeconds: number | null;
-  minutes: number;
-}
-
-export interface StopArrivals {
-  stop: { id: string; code: string | null; name: string; lat: number; lon: number };
-  /**
-   * Set at a Luas stop. `source` tells whether the trams come from the live forecast or, when it
-   * is unavailable, from the timetable. `message` is the line's service message.
-   */
-  luas: {
-    code: string;
-    line: LuasLine;
-    source: 'forecast' | 'timetable';
-    message: string | null;
-  } | null;
-  generatedAt: string;
-  realtimeUpdatedAt: string | null;
-  arrivals: Arrival[];
 }
 
 /** A key that tells arrivals in one response apart. */

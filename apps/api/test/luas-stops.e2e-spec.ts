@@ -1,16 +1,15 @@
+import type { StopArrivals, StopList } from '@dublin-transit/contract';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type Redis from 'ioredis';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
-import type { StopArrivals } from '../src/arrivals/arrivals.service';
 import { forecastKey, UNREACHABLE_KEY } from '../src/luas/luas-forecast.service';
 import { LuasModule } from '../src/luas/luas.module';
 import { LuasStopsService } from '../src/luas/luas-stops.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { REDIS_CLIENT } from '../src/redis/redis.constants';
-import type { StopList } from '../src/stops/stops.service';
 
 // A made-up Luas line in the Atlantic, far from any real stop, so imported data cannot interfere.
 const LUAS_XML =
@@ -67,6 +66,10 @@ describe('Luas stops (e2e)', () => {
     prisma = app.get(PrismaService);
     luas = app.get(LuasStopsService);
     redis = app.get(REDIS_CLIENT);
+  });
+
+  // Some tests change the stops or make the Luas API fail, so each starts from the same data.
+  beforeEach(async () => {
     await clean();
 
     // Alpha has one platform per direction; Beta has one; a bus stop sits next to Alpha.
@@ -134,11 +137,10 @@ describe('Luas stops (e2e)', () => {
   });
 
   afterEach(() => {
-    jest.spyOn(Date, 'now').mockRestore();
+    jest.restoreAllMocks();
   });
 
   afterAll(async () => {
-    jest.restoreAllMocks();
     await clean();
     await app.close();
   });
@@ -258,7 +260,6 @@ describe('Luas stops (e2e)', () => {
 
   it('falls back to the timetable of both platforms when the Luas API fails', async () => {
     jest.spyOn(Date, 'now').mockReturnValue(NOW);
-    await redis.del(forecastKey('ZQA'));
     jest.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('fetch failed'));
 
     const response = await request(app.getHttpServer())
@@ -290,7 +291,7 @@ describe('Luas stops (e2e)', () => {
 
     const result = await luas.refreshOrLink();
 
-    expect(result).toMatchObject({ stops: 2, platforms: 2 });
+    expect(result).toMatchObject({ stops: 2, platforms: 3 });
     await expect(luas.refresh()).rejects.toThrow('Could not reach the Luas API');
   });
 
@@ -314,7 +315,6 @@ describe('Luas stops (e2e)', () => {
 
     it('keeps the links when it cannot read the platforms', async () => {
       const before = await stored();
-      jest.spyOn(globalThis, 'fetch').mockImplementation(luasApi);
       jest.spyOn(prisma, '$queryRaw').mockRejectedValueOnce(new Error('Connection lost'));
 
       await expect(luas.refresh()).rejects.toThrow('Connection lost');

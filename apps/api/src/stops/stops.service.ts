@@ -1,26 +1,8 @@
+import type { LuasLine, StopList, StopSummary } from '@dublin-transit/contract';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
-import type { LuasLine } from '../luas/luas-xml';
 import { PrismaService } from '../prisma/prisma.service';
 import { escapeLike, type BoundingBox } from './stops-query';
-
-export interface StopSummary {
-  id: string;
-  code: string | null;
-  name: string;
-  lat: number;
-  lon: number;
-  /** A station groups several platforms; its arrivals include all of them. */
-  isStation: boolean;
-  /** Set for a Luas stop, which groups the platforms of both directions. */
-  luas: { code: string; line: LuasLine } | null;
-}
-
-export interface StopList {
-  stops: StopSummary[];
-  /** True when more stops matched than the limit allowed. */
-  truncated: boolean;
-}
 
 interface StopRow {
   id: string;
@@ -74,16 +56,23 @@ export class StopsService {
 
   /**
    * Finds stops by code or name, ignoring case and accents. An exact stop code comes first,
-   * then names that start with the query, then names that contain it.
+   * then names that start with the query, then names that contain it. The code of a platform
+   * finds its station.
    */
   async search(query: string, limit: number): Promise<StopList> {
     const contains = `%${escapeLike(query)}%`;
     const startsWith = `${escapeLike(query)}%`;
+    const hasCode = Prisma.sql`(
+      COALESCE(s.stop_code = ${query}, false)
+      OR EXISTS (
+        SELECT 1 FROM stops platform
+        WHERE platform.parent_station = s.stop_id AND platform.stop_code = ${query}
+      ))`;
     const rows = await this.prisma.$queryRaw<StopRow[]>`
       ${SELECT_STOPS}
       WHERE ${PICKABLE}
-        AND (s.stop_code = ${query} OR unaccent(s.stop_name) ILIKE unaccent(${contains}))
-      ORDER BY COALESCE(s.stop_code = ${query}, false) DESC,
+        AND (${hasCode} OR unaccent(s.stop_name) ILIKE unaccent(${contains}))
+      ORDER BY ${hasCode} DESC,
                unaccent(s.stop_name) ILIKE unaccent(${startsWith}) DESC,
                s.stop_name, s.stop_id
       LIMIT ${limit + 1}`;

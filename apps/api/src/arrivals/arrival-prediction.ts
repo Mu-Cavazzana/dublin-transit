@@ -1,11 +1,10 @@
+import type { ArrivalStatus } from '@dublin-transit/contract';
 import type { RealtimeStopTimeUpdate, RealtimeTripUpdate } from '../realtime/gtfs-realtime-decoder';
 
 /**
  * Combines a scheduled stop time with the GTFS-Realtime update for its trip.
  * Reference: https://gtfs.org/documentation/realtime/feed-entities/trip-updates/
  */
-
-export type ArrivalStatus = 'scheduled' | 'realtime' | 'canceled' | 'skipped';
 
 export interface ScheduledStop {
   stopSequence: number;

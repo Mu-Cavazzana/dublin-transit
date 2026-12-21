@@ -36,7 +36,9 @@ function SavedStopRow({ stop }: { stop: FavouriteStop }) {
   const { state } = useStopArrivals(stop.id);
   const now = useNow();
   const luas = state.status === 'ready' ? state.data.luas : null;
-  const label = stopKind({ code: stop.code, isStation: !stop.code, luas });
+  // What was saved does not tell a station from a stop, only its arrivals do.
+  const { isStation } = state.status === 'ready' ? state.data.stop : { isStation: !stop.code };
+  const label = stopKind({ code: stop.code, isStation, luas });
 
   let detail = label;
   let when: { value: string; source: React.ReactNode } | null = null;

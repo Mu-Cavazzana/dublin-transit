@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect, useRef } from 'react';
 import { useNow } from '@/hooks/use-now';
 import { useStopArrivals } from '@/hooks/use-stop-arrivals';
 import { arrivalKey, type StopSummary } from '@/lib/api';
@@ -25,12 +26,22 @@ export function StopPreview({
 }) {
   const { state } = useStopArrivals(stop.id);
   const now = useNow();
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  // The row that opened the preview is gone: go on from the stop's name, which is read aloud.
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
 
   return (
     <div className="flex flex-col gap-3.5">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h1 className="font-display text-[22px] leading-tight font-bold tracking-tight">
+          <h1
+            ref={heading}
+            tabIndex={-1}
+            className="font-display text-[22px] leading-tight font-bold tracking-tight outline-none"
+          >
             {stop.name}
           </h1>
           <p className="text-sm text-muted">{subtitle}</p>

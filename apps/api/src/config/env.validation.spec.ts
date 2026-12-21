@@ -47,6 +47,15 @@ describe('validateEnv', () => {
     ).toEqual(['http://localhost:3001', 'https://transit.example']);
   });
 
+  it('takes only the origin of each address, as browsers send it', () => {
+    expect(
+      validateEnv({
+        ...validEnv,
+        WEB_ORIGIN: 'https://transit.example/, https://Other.example/app',
+      }).WEB_ORIGIN,
+    ).toEqual(['https://transit.example', 'https://other.example']);
+  });
+
   it('imports the Dublin operators unless GTFS_OPERATORS says otherwise', () => {
     const operators = (value?: string) =>
       validateEnv({ ...validEnv, GTFS_OPERATORS: value }).GTFS_OPERATORS;

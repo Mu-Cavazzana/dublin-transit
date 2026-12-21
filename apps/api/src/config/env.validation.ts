@@ -19,7 +19,8 @@ export const envSchema = z.object({
     .string()
     .default('http://localhost:3001')
     .transform(list)
-    .pipe(z.array(z.url({ protocol: /^https?$/ })).min(1)),
+    // Browsers send the origin alone, with no path and no slash at the end.
+    .pipe(z.array(z.url({ protocol: /^https?$/ }).transform((url) => new URL(url).origin)).min(1)),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   // Optional: without it the realtime worker stays off.

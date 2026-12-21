@@ -1,11 +1,12 @@
+import type { StopArrivals } from '@dublin-transit/contract';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type Redis from 'ioredis';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
-import type { StopArrivals } from '../src/arrivals/arrivals.service';
 import { PrismaService } from '../src/prisma/prisma.service';
+import type { RealtimeFeed } from '../src/realtime/gtfs-realtime-decoder';
 import {
   FEED_TIMESTAMP_KEY,
   RealtimeCacheService,
@@ -16,6 +17,30 @@ import { REDIS_CLIENT } from '../src/redis/redis.constants';
 // Thursday 17 December 2026, 10:00 in Dublin (GMT in winter).
 const NOW = Date.parse('2026-12-17T10:00:00Z');
 const hms = (h: number, m: number) => h * 3600 + m * 60;
+
+/** T1 is four minutes late. */
+const feed: RealtimeFeed = {
+  timestamp: NOW / 1000 - 30,
+  tripUpdates: [
+    {
+      tripId: 'E2E_T1',
+      routeId: 'E2E_ROUTE',
+      startDate: '20261217',
+      scheduleRelationship: 'SCHEDULED',
+      delay: null,
+      timestamp: null,
+      stopTimeUpdates: [
+        {
+          stopSequence: 2,
+          stopId: null,
+          arrival: { delay: 240, time: null },
+          departure: null,
+          scheduleRelationship: 'SCHEDULED',
+        },
+      ],
+    },
+  ],
+};
 
 // Needs PostgreSQL and Redis running with migrations applied (`docker compose up -d`).
 describe('GET /stops/:id/arrivals (e2e)', () => {
@@ -98,28 +123,7 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
 
   beforeEach(async () => {
     jest.spyOn(Date, 'now').mockReturnValue(NOW);
-    await app.get(RealtimeCacheService).saveFeed({
-      timestamp: NOW / 1000 - 30,
-      tripUpdates: [
-        {
-          tripId: 'E2E_T1',
-          routeId: 'E2E_ROUTE',
-          startDate: '20261217',
-          scheduleRelationship: 'SCHEDULED',
-          delay: null,
-          timestamp: null,
-          stopTimeUpdates: [
-            {
-              stopSequence: 2,
-              stopId: null,
-              arrival: { delay: 240, time: null },
-              departure: null,
-              scheduleRelationship: 'SCHEDULED',
-            },
-          ],
-        },
-      ],
-    });
+    await app.get(RealtimeCacheService).saveFeed(feed);
   });
 
   afterEach(() => {
@@ -137,7 +141,14 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
       .expect(200);
 
     expect(response.body).toEqual({
-      stop: { id: 'E2E_STATION', code: null, name: 'Test Station', lat: 53.35, lon: -6.26 },
+      stop: {
+        id: 'E2E_STATION',
+        code: null,
+        name: 'Test Station',
+        lat: 53.35,
+        lon: -6.26,
+        isStation: true,
+      },
       luas: null,
       generatedAt: '2026-12-17T10:00:00.000Z',
       realtimeUpdatedAt: '2026-12-17T09:59:30.000Z',
@@ -165,6 +176,32 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
           minutes: 14,
         },
       ],
+    });
+  });
+
+  it('tells a platform from a station', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/stops/E2E_PLATFORM/arrivals')
+      .expect(200);
+
+    expect((response.body as StopArrivals).stop.isStation).toBe(false);
+  });
+
+  it('does not mix up the same trip on two service days', async () => {
+    const { tripUpdates, timestamp } = feed;
+    const yesterday = { ...tripUpdates[0], startDate: '20261216', stopTimeUpdates: [], delay: 900 };
+    await app
+      .get(RealtimeCacheService)
+      .saveFeed({ timestamp, tripUpdates: [...tripUpdates, yesterday] });
+
+    const response = await request(app.getHttpServer())
+      .get('/stops/E2E_PLATFORM/arrivals')
+      .expect(200);
+
+    const { arrivals } = response.body as StopArrivals;
+    expect(arrivals.find((arrival) => arrival.tripId === 'E2E_T1')).toMatchObject({
+      status: 'realtime',
+      delaySeconds: 240,
     });
   });
 

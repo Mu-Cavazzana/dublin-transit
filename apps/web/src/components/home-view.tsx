@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useGeolocation } from '@/hooks/use-geolocation';
 import { useStopsInArea } from '@/hooks/use-stops-in-area';
 import type { StopSummary } from '@/lib/api';
@@ -33,6 +33,23 @@ export function HomeView() {
   const { location, locate } = useGeolocation();
   const userPosition = location.status === 'found' ? location.position : null;
   const stops = 'stops' in area ? area.stops : [];
+
+  const sheet = useRef<HTMLElement>(null);
+  /** The stop whose preview was closed, until the focus is back in the list. */
+  const closedStop = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (selected || closedStop.current === null) return;
+    const rows = sheet.current?.querySelectorAll<HTMLElement>('[data-stop-id]') ?? [];
+    const row = [...rows].find((element) => element.dataset.stopId === closedStop.current);
+    (row ?? sheet.current?.querySelector('h1'))?.focus();
+    closedStop.current = null;
+  }, [selected]);
+
+  const close = () => {
+    closedStop.current = selected?.id ?? null;
+    setSelected(null);
+  };
 
   const moveTo = (centre: LngLat, zoom?: number) =>
     setCamera((previous) => ({ centre, zoom, seq: (previous?.seq ?? 0) + 1 }));
@@ -78,7 +95,10 @@ export function HomeView() {
         </div>
       </div>
 
-      <section className="relative z-10 -mt-5 flex max-h-[62dvh] flex-col gap-4 overflow-y-auto rounded-t-[20px] bg-paper px-4 pt-2.5 pb-6 shadow-sheet md:absolute md:top-20 md:left-4 md:mt-0 md:max-h-[calc(100dvh-6rem)] md:w-[400px] md:rounded-[20px] md:pt-5 md:shadow-float">
+      <section
+        ref={sheet}
+        className="relative z-10 -mt-5 flex max-h-[62dvh] flex-col gap-4 overflow-y-auto rounded-t-[20px] bg-paper px-4 pt-2.5 pb-6 shadow-sheet md:absolute md:top-20 md:left-4 md:mt-0 md:max-h-[calc(100dvh-6rem)] md:w-[400px] md:rounded-[20px] md:pt-5 md:shadow-float"
+      >
         <span
           aria-hidden="true"
           className="h-[5px] w-10 shrink-0 self-center rounded-full bg-[#d6d6d6] md:hidden"
@@ -89,11 +109,14 @@ export function HomeView() {
             key={selected.id}
             stop={selected}
             subtitle={describeStop(selected, userPosition)}
-            onClose={() => setSelected(null)}
+            onClose={close}
           />
         ) : (
           <>
-            <h1 className="font-display text-[28px] leading-tight font-bold tracking-tight">
+            <h1
+              tabIndex={-1}
+              className="font-display text-[28px] leading-tight font-bold tracking-tight outline-none"
+            >
               Catch your bus
             </h1>
 
@@ -178,6 +201,7 @@ function AreaList({
           <li key={stop.id} className="border-b border-line">
             <button
               type="button"
+              data-stop-id={stop.id}
               onClick={() => onSelect(stop)}
               className="flex min-h-16 w-full items-center gap-3.5 text-left"
             >

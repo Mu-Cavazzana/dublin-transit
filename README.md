@@ -48,15 +48,11 @@ pull requests are merged and CI is green.
 - [ ] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests, a self-hosting
       guide and a free public instance.
 
-Planned improvements that are not tied to a milestone:
-
-- Faster static import with PostgreSQL `COPY` for `stop_times` and `trips`.
-
 ## Tech stack
 
 - **Backend:** TypeScript, NestJS, Prisma, PostgreSQL, Redis
 - **Frontend:** Next.js, React, Tailwind CSS, MapLibre GL JS, Vitest and Testing Library
-- **Tooling:** Docker Compose, Jest, Playwright, ESLint, Prettier, GitHub Actions
+- **Tooling:** Docker Compose, Jest, ESLint, Prettier, GitHub Actions; Playwright _(v1.0)_
 - **Hosting:** self-hosted with Docker Compose; public instance on the Oracle Cloud Always Free tier _(v1.0)_
 
 ## Data sources
@@ -94,7 +90,10 @@ Planned improvements that are not tied to a milestone:
 │       └── src/
 │           ├── app/         # Pages (App Router)
 │           ├── components/  # UI components, with their tests
-│           └── lib/         # API client
+│           ├── hooks/       # Live data: arrivals, stops on the map, location, favourites
+│           └── lib/         # API client, formatting, distances and saved stops
+├── packages/
+│   └── contract/            # Types of the API's answers, shared by the API and the web app
 ├── docker-compose.yml       # PostgreSQL and Redis for local development
 └── .env.example             # Template for the local .env file
 ```
@@ -234,7 +233,8 @@ curl "http://localhost:3000/stops/8220DB000319/arrivals?limit=5"
     "code": "319",
     "name": "Westmoreland Street",
     "lat": 53.34622,
-    "lon": -6.25929
+    "lon": -6.25929,
+    "isStation": false
   },
   "luas": null,
   "generatedAt": "2026-12-17T10:00:00.000Z",
@@ -282,7 +282,8 @@ forecast instead of the timetable:
     "code": "998027",
     "name": "Ranelagh",
     "lat": 53.3264,
-    "lon": -6.2562
+    "lon": -6.2562,
+    "isStation": true
   },
   "luas": {
     "code": "RAN",
@@ -363,7 +364,7 @@ A Luas stop is listed once, as a station, with its Luas code and line in
 - A map area returns up to `limit` stops (default 200, at most 500). `truncated` is `true`
   when more stops are in the area, so the map can ask the user to zoom in.
 - Platforms that belong to a station are left out: the station is listed instead, and its
-  arrivals include every platform.
+  arrivals include every platform. The number of a platform finds its station.
 - Browsers can call the API only from the origins in `WEB_ORIGIN` (default
   `http://localhost:3001`, the web app in development).
 
