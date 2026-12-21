@@ -1,0 +1,7 @@
+# Next.js build output and generated types
+.next/
+out/
+next-env.d.ts
+
+# Local overrides such as NEXT_PUBLIC_API_URL
+.env*.local

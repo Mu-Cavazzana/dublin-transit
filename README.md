@@ -56,7 +56,7 @@ Planned improvements that are not tied to a milestone:
 ## Tech stack
 
 - **Backend:** TypeScript, NestJS, Prisma, PostgreSQL, Redis
-- **Frontend:** Next.js (PWA) _(v0.3)_
+- **Frontend:** Next.js, React, Tailwind CSS, Vitest and Testing Library
 - **Tooling:** Docker Compose, Jest, Playwright, ESLint, Prettier, GitHub Actions
 - **Hosting:** self-hosted with Docker Compose; public instance on the Oracle Cloud Always Free tier _(v1.0)_
 
@@ -73,18 +73,23 @@ Planned improvements that are not tied to a milestone:
 ```text
 .
 ├── apps/
-│   └── api/                 # NestJS API
-│       ├── prisma/          # Prisma schema and migrations
-│       ├── src/
-│       │   ├── arrivals/    # GET /stops/:id/arrivals (timetable + realtime)
-│       │   ├── config/      # Environment validation
-│       │   ├── gtfs/        # Static GTFS importer (zip streaming, parsers, CLI)
-│       │   ├── health/      # GET /health (PostgreSQL and Redis checks)
-│       │   ├── prisma/      # PrismaService
-│       │   ├── realtime/    # GTFS-Realtime decoder, NTA client and polling worker
-│       │   ├── redis/       # Shared Redis client
-│       │   └── stops/       # GET /stops (search by name or code, stops on the map)
-│       └── test/            # End-to-end tests and GTFS fixtures
+│   ├── api/                 # NestJS API
+│   │   ├── prisma/          # Prisma schema and migrations
+│   │   ├── src/
+│   │   │   ├── arrivals/    # GET /stops/:id/arrivals (timetable + realtime)
+│   │   │   ├── config/      # Environment validation
+│   │   │   ├── gtfs/        # Static GTFS importer (zip streaming, parsers, CLI)
+│   │   │   ├── health/      # GET /health (PostgreSQL and Redis checks)
+│   │   │   ├── prisma/      # PrismaService
+│   │   │   ├── realtime/    # GTFS-Realtime decoder, NTA client and polling worker
+│   │   │   ├── redis/       # Shared Redis client
+│   │   │   └── stops/       # GET /stops (search by name or code, stops on the map)
+│   │   └── test/            # End-to-end tests and GTFS fixtures
+│   └── web/                 # Next.js web app
+│       └── src/
+│           ├── app/         # Pages (App Router)
+│           ├── components/  # UI components, with their tests
+│           └── lib/         # API client
 ├── docker-compose.yml       # PostgreSQL and Redis for local development
 └── .env.example             # Template for the local .env file
 ```
@@ -120,6 +125,16 @@ Check that everything is running:
 ```bash
 curl http://localhost:3000/health
 ```
+
+Then start the web app in another terminal and open http://localhost:3001:
+
+```bash
+npm run dev -w apps/web
+```
+
+The web app calls the API at `http://localhost:3000`. To use another server, set
+`NEXT_PUBLIC_API_URL` in `apps/web/.env.local`, and add the web app's address to `WEB_ORIGIN`
+in the API's `.env`.
 
 ### Importing the static timetable
 
@@ -246,6 +261,7 @@ curl "http://localhost:3000/stops?bbox=-6.265,53.344,-6.255,53.350"
 | `npm run typecheck`               | Type-check all workspaces                      |
 | `npm test`                        | Run the unit tests                             |
 | `npm run test:e2e -w apps/api`    | Run the API end-to-end tests (needs Docker up) |
+| `npm run dev -w apps/web`         | Start the web app on http://localhost:3001     |
 | `npm run gtfs:import -w apps/api` | Download and import the static GTFS timetable  |
 | `npm run build`                   | Build all workspaces                           |
 
