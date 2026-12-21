@@ -134,6 +134,15 @@ npm run gtfs:import -w apps/api
 npm run gtfs:import -w apps/api -- path/to/GTFS_Realtime.zip
 ```
 
+If the Transport for Ireland download answers `403 Forbidden` (it can also fail in a browser,
+for example outside Ireland), download the latest copy of the same feed from
+[Transitland](https://www.transit.land/feeds/f-transport~for~ireland~realtime~operators) and
+import that zip instead. Use a recent version: the realtime feed only matches the timetable
+that is currently in use.
+
+The full Irish timetable has about 10 million stop times, so the import takes around
+20 minutes on a laptop.
+
 How it behaves:
 
 - It checks that all required files are in the zip before touching the database.
