@@ -7,7 +7,7 @@ import type {
   Map as MapLibreMap,
   Marker,
 } from 'maplibre-gl';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StopSummary } from '@/lib/api';
 import { DEFAULT_ZOOM, DUBLIN_CENTRE, type LngLat } from '@/lib/geo';
 
@@ -79,6 +79,16 @@ function readView(map: MapLibreMap): MapView {
   };
 }
 
+/** About what a phone shows around a point at the default zoom, for when there is no map to ask. */
+function viewAround([lon, lat]: LngLat): MapView {
+  return {
+    southWest: [lon - 0.005, lat - 0.003],
+    northEast: [lon + 0.005, lat + 0.003],
+    centre: [lon, lat],
+    zoom: DEFAULT_ZOOM,
+  };
+}
+
 /** A MapLibre map of stops: black dots, Luas stops in their line's colour, the selected one larger. */
 export function StopsMap({
   stops,
@@ -96,19 +106,32 @@ export function StopsMap({
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const userMarker = useRef<Marker | null>(null);
+  /** The map exists and can move, or it could not be built and never will. */
+  const [settled, setSettled] = useState(false);
+  /** The style is on screen, so stops can be drawn. */
   const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // The map is built again when the user comes back to the page: it starts where it was, and
+  // does not repeat the last move.
+  const lastPlace = useRef<{ centre: LngLat; zoom: number } | null>(null);
+  const lastMove = useRef<number | null>(null);
 
   // Callbacks change on every render; keep the latest without rebuilding the map.
   const latest = useRef({ stops, onSelect, onViewChange });
   useEffect(() => {
     latest.current = { stops, onSelect, onViewChange };
   });
+  const showView = useCallback((view: MapView) => {
+    lastPlace.current = view;
+    latest.current.onViewChange?.(view);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     let map: MapLibreMap | undefined;
 
-    void import('maplibre-gl').then((maplibre) => {
+    const build = async () => {
+      const maplibre = await import('maplibre-gl');
       if (cancelled || !container.current) {
         return;
       }
@@ -116,8 +139,8 @@ export function StopsMap({
       map = new maplibre.Map({
         container: container.current,
         style: MAP_STYLE_URL,
-        center: initialCentre,
-        zoom: initialZoom,
+        center: lastPlace.current?.centre ?? initialCentre,
+        zoom: lastPlace.current?.zoom ?? initialZoom,
         interactive,
         attributionControl: { compact: true },
         dragRotate: false,
@@ -127,6 +150,16 @@ export function StopsMap({
       map.touchZoomRotate.disableRotation();
       mapRef.current = map;
 
+      let styled = false;
+      map.on('style.load', () => {
+        styled = true;
+        setFailed(false);
+      });
+      map.on('error', ({ error }) => {
+        console.error(error);
+        // Without its style the map stays blank. After that, an error is only a missing tile.
+        if (!styled) setFailed(true);
+      });
       map.on('load', () => {
         if (!map) return;
         map.addSource('stops', { type: 'geojson', data: EMPTY });
@@ -165,11 +198,22 @@ export function StopsMap({
           if (map) map.getCanvas().style.cursor = '';
         });
         setReady(true);
-        latest.current.onViewChange?.(readView(map));
       });
       map.on('moveend', () => {
-        if (map) latest.current.onViewChange?.(readView(map));
+        if (map) showView(readView(map));
       });
+      setSettled(true);
+      showView(readView(map));
+    };
+
+    build().catch((error: unknown) => {
+      // The library did not download, or this browser has no WebGL. The rest of the page works
+      // without a map, but it needs a place to list stops from.
+      if (cancelled) return;
+      console.error(error);
+      setFailed(true);
+      setSettled(true);
+      showView(viewAround(lastPlace.current?.centre ?? initialCentre));
     });
 
     return () => {
@@ -177,7 +221,9 @@ export function StopsMap({
       map?.remove();
       mapRef.current = null;
       userMarker.current = null;
+      setSettled(false);
       setReady(false);
+      setFailed(false);
     };
     // The map is built once; later changes go through the effects below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -216,19 +262,32 @@ export function StopsMap({
   }, [ready, userPosition]);
 
   useEffect(() => {
-    if (ready && camera) {
-      mapRef.current?.flyTo({
-        center: camera.centre,
-        zoom: camera.zoom ?? mapRef.current.getZoom(),
-      });
+    if (!settled || !camera || camera.seq === lastMove.current) return;
+    lastMove.current = camera.seq;
+    const map = mapRef.current;
+    if (map) {
+      const { centre, zoom = map.getZoom() } = camera;
+      // The user may open another page before the map gets there.
+      lastPlace.current = { centre, zoom };
+      map.flyTo({ center: centre, zoom });
+    } else {
+      showView(viewAround(camera.centre));
     }
-  }, [ready, camera]);
+  }, [settled, camera, showView]);
 
   // MapLibre's stylesheet makes its container `position: relative`, so the caller's layout
   // classes go on a wrapper instead.
   return (
     <div role="region" aria-label={label} className={className}>
       <div ref={container} className="size-full" />
+      {failed && (
+        <p
+          role="status"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-muted"
+        >
+          The map could not load.
+        </p>
+      )}
     </div>
   );
 }

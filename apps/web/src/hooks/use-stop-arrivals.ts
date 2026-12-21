@@ -23,7 +23,7 @@ export type ArrivalsState =
 
 /**
  * Loads the arrivals of a stop and refreshes them every 30 seconds while the page is visible,
- * and straight away when the page becomes visible again.
+ * and straight away when the page becomes visible again or the connection comes back.
  */
 export function useStopArrivals(stopId: string): { state: ArrivalsState; retry: () => void } {
   const [state, setState] = useState<ArrivalsState>({ status: 'loading' });
@@ -55,18 +55,19 @@ export function useStopArrivals(stopId: string): { state: ArrivalsState; retry: 
         if (current.signal.aborted) {
           return;
         }
-        if (error instanceof ApiError && error.status === 404) {
-          setState({ status: 'not-found' });
-          return;
-        }
+        // A stop can also be missing for a moment, while the API loads a new timetable: keep
+        // what is on the page and keep asking.
+        const missing = error instanceof ApiError && error.status === 404;
         setState((previous) =>
-          previous.status === 'ready' ? { ...previous, stale: true } : { status: 'error' },
+          previous.status === 'ready'
+            ? { ...previous, stale: true }
+            : { status: missing ? 'not-found' : 'error' },
         );
       }
       schedule();
     };
 
-    const onVisibilityChange = () => {
+    const onChange = () => {
       if (document.visibilityState === 'visible') {
         void load();
       } else {
@@ -75,9 +76,11 @@ export function useStopArrivals(stopId: string): { state: ArrivalsState; retry: 
     };
 
     void load();
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('visibilitychange', onChange);
+    window.addEventListener('online', onChange);
     return () => {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('visibilitychange', onChange);
+      window.removeEventListener('online', onChange);
       clearTimeout(timer);
       controller?.abort();
     };

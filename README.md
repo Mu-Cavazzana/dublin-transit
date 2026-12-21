@@ -139,7 +139,9 @@ npm run dev -w apps/web
 
 The home page is a map of Dublin with the stops on screen listed below it. Tap a stop to see
 its next arrivals, use **Nearby** to jump to where you are, or search a stop by name or number.
-Each stop has its own page with a live countdown that refreshes every 30 seconds.
+Each stop has its own page with a live countdown that refreshes every 30 seconds. Without a
+connection, the last known times stay on the page marked **Offline**, and they refresh as soon as
+the connection is back.
 
 Luas stops show on the map in their line's colour, red or green. A Luas stop's page lists the
 trams in each direction, inbound and outbound, with the line's service message on top.

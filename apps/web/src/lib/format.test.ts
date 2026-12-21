@@ -70,6 +70,15 @@ describe('describeStatus', () => {
   ] as const)('%o → %s', (overrides, label, tone) => {
     expect(describeStatus(arrival(overrides))).toEqual({ label, tone });
   });
+
+  it.each([
+    ['a late bus', { delaySeconds: 120 }, 'Last known · 2 min late', 'scheduled'],
+    ['a tram', { delaySeconds: null }, 'Last known', 'scheduled'],
+    ['the timetable', { status: 'scheduled' }, 'Scheduled', 'scheduled'],
+    ['a cancelled bus', { status: 'canceled' }, 'Cancelled', 'problem'],
+  ] as const)('does not call old data live: %s', (_label, overrides, label, tone) => {
+    expect(describeStatus(arrival(overrides), true)).toEqual({ label, tone });
+  });
 });
 
 describe('formatAge', () => {

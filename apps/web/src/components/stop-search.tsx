@@ -9,10 +9,13 @@ import { RowIcon, StopKind } from './ui';
 /** Waits this long after the last keystroke before searching. */
 export const SEARCH_DELAY_MS = 250;
 
+/** The API refuses longer queries. */
+const MAX_QUERY_LENGTH = 100;
+
 type SearchState =
   | { status: 'idle' }
   | { status: 'loading' }
-  | { status: 'done'; query: string; stops: StopSummary[] }
+  | { status: 'done'; query: string; stops: StopSummary[]; truncated: boolean }
   | { status: 'error' };
 
 /** The API needs a stop number or at least two letters. */
@@ -36,7 +39,7 @@ export function StopSearch({ mapLink }: { mapLink?: React.ReactNode }) {
     const timer = setTimeout(() => {
       setState({ status: 'loading' });
       searchStops(trimmed, controller.signal)
-        .then(({ stops }) => setState({ status: 'done', query: trimmed, stops }))
+        .then((list) => setState({ status: 'done', query: trimmed, ...list }))
         .catch((error: unknown) => {
           if (!controller.signal.aborted) {
             console.error(error);
@@ -63,6 +66,7 @@ export function StopSearch({ mapLink }: { mapLink?: React.ReactNode }) {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Stop name or number"
+            maxLength={MAX_QUERY_LENGTH}
             autoComplete="off"
             autoFocus
             aria-controls={resultsId}
@@ -89,7 +93,7 @@ export function StopSearch({ mapLink }: { mapLink?: React.ReactNode }) {
               <li key={stop.id} className="border-b border-line">
                 <Link
                   href={`/stops/${encodeURIComponent(stop.id)}`}
-                  className="flex min-h-[68px] items-center gap-3.5 py-2 focus-visible:bg-surface focus-visible:outline-none"
+                  className="flex min-h-[68px] items-center gap-3.5 py-2 focus-visible:bg-surface"
                 >
                   <RowIcon>{stop.luas ? <TramIcon size={18} /> : <PinIcon />}</RowIcon>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -103,6 +107,9 @@ export function StopSearch({ mapLink }: { mapLink?: React.ReactNode }) {
               </li>
             ))}
           </ul>
+        )}
+        {shown.status === 'done' && shown.truncated && (
+          <p className="py-4 text-sm text-muted">There are more matches. Type more of the name.</p>
         )}
       </div>
     </div>

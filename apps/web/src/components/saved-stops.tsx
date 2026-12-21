@@ -4,10 +4,11 @@ import Link from 'next/link';
 import { useFavourites } from '@/hooks/use-favourites';
 import { useNow } from '@/hooks/use-now';
 import { useStopArrivals } from '@/hooks/use-stop-arrivals';
+import { canBoard, stillExpected } from '@/lib/arrivals';
 import type { FavouriteStop } from '@/lib/favourites';
 import { formatWhen, stopKind } from '@/lib/format';
 import { ChevronIcon, StarIcon } from './icons';
-import { LuasLineDot, RowIcon } from './ui';
+import { ArrivalSource, LuasLineDot, RowIcon } from './ui';
 
 /** The stops saved on this device, each with its next bus or tram. */
 export function SavedStops() {
@@ -38,14 +39,10 @@ function SavedStopRow({ stop }: { stop: FavouriteStop }) {
   const label = stopKind({ code: stop.code, isStation: !stop.code, luas });
 
   let detail = label;
-  let when: { value: string; live: boolean } | null = null;
+  let when: { value: string; source: React.ReactNode } | null = null;
   if (state.status === 'ready') {
     const serverNow = now + state.clockOffsetMs;
-    const next = state.data.arrivals.find(
-      (arrival) =>
-        (arrival.status === 'realtime' || arrival.status === 'scheduled') &&
-        Date.parse(arrival.expectedArrival) > serverNow - 30_000,
-    );
+    const next = stillExpected(state.data.arrivals, serverNow).find(canBoard);
     if (next) {
       const time = formatWhen(
         (Date.parse(next.expectedArrival) - serverNow) / 1000,
@@ -54,11 +51,19 @@ function SavedStopRow({ stop }: { stop: FavouriteStop }) {
       detail = `${label} · ${next.route.shortName ?? next.route.id} ${next.headsign ?? ''}`.trim();
       when = {
         value: time.unit ? `${time.value} ${time.unit}` : time.value,
-        live: next.status === 'realtime',
+        source: <ArrivalSource arrival={next} stale={state.stale} />,
       };
+    } else if (state.stale) {
+      detail = `${label} · Offline`;
+    } else if (luas?.source === 'forecast') {
+      detail = `${label} · No trams forecast`;
     } else {
       detail = `${label} · Nothing in the next two hours`;
     }
+  } else if (state.status === 'not-found') {
+    detail = `${label} · Not in the timetable`;
+  } else if (state.status === 'error') {
+    detail = `${label} · Could not load arrivals`;
   }
 
   return (
@@ -80,9 +85,7 @@ function SavedStopRow({ stop }: { stop: FavouriteStop }) {
         {when ? (
           <span className="flex shrink-0 flex-col items-end">
             <span className="font-display text-[17px] font-bold tabular-nums">{when.value}</span>
-            <span className={`text-xs font-semibold ${when.live ? 'text-live' : 'text-muted'}`}>
-              {when.live ? 'Live' : 'Scheduled'}
-            </span>
+            {when.source}
           </span>
         ) : (
           <ChevronIcon size={18} className="text-muted" />

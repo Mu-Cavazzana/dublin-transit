@@ -4,10 +4,11 @@ import Link from 'next/link';
 import { useNow } from '@/hooks/use-now';
 import { useStopArrivals } from '@/hooks/use-stop-arrivals';
 import { arrivalKey, type StopSummary } from '@/lib/api';
+import { canBoard, emptyMessage, stillExpected } from '@/lib/arrivals';
 import { formatWhen } from '@/lib/format';
 import { CloseIcon } from './icons';
 import { SaveButton } from './save-button';
-import { RouteBadge } from './ui';
+import { ArrivalSource, RouteBadge } from './ui';
 
 /** How many arrivals the map preview shows. */
 const PREVIEW_COUNT = 3;
@@ -61,15 +62,13 @@ export function StopPreview({
         {state.status === 'ready' &&
           (() => {
             const serverNow = now + state.clockOffsetMs;
-            const next = state.data.arrivals
-              .filter(
-                (arrival) =>
-                  (arrival.status === 'realtime' || arrival.status === 'scheduled') &&
-                  Date.parse(arrival.expectedArrival) > serverNow - 30_000,
-              )
+            const next = stillExpected(state.data.arrivals, serverNow)
+              .filter(canBoard)
               .slice(0, PREVIEW_COUNT);
             if (next.length === 0) {
-              return <p className="text-sm text-muted">No buses or trams in the next two hours.</p>;
+              return (
+                <p className="text-sm text-muted">{emptyMessage(state.data.luas, state.stale)}</p>
+              );
             }
             return (
               <ul className="flex gap-2">
@@ -78,7 +77,6 @@ export function StopPreview({
                     (Date.parse(arrival.expectedArrival) - serverNow) / 1000,
                     arrival.expectedArrival,
                   );
-                  const live = arrival.status === 'realtime';
                   return (
                     <li
                       key={arrivalKey(arrival)}
@@ -91,11 +89,7 @@ export function StopPreview({
                         {when.value}
                         {when.unit && ` ${when.unit}`}
                       </span>
-                      <span
-                        className={`text-xs font-semibold ${live ? 'text-live' : 'text-muted'}`}
-                      >
-                        {live ? 'Live' : 'Scheduled'}
-                      </span>
+                      <ArrivalSource arrival={arrival} stale={state.stale} />
                     </li>
                   );
                 })}
