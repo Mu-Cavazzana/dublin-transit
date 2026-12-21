@@ -140,6 +140,11 @@ for example outside Ireland), download the latest copy of the same feed from
 import that zip instead. Use a recent version: the realtime feed only matches the timetable
 that is currently in use.
 
+Downloading from Transitland needs an account on a plan that includes feed downloads. The free
+Explorer plan does not; the no-cost Hobbyist/Academic plan (for non-commercial projects, by
+application) and the paid plans do. See
+[Transitland plans and pricing](https://www.transit.land/plans-pricing/).
+
 The full Irish timetable has about 10 million stop times, so the import takes around
 20 minutes on a laptop.
 
