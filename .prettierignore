@@ -3,3 +3,5 @@ node_modules
 **/coverage
 **/src/generated
 package-lock.json
+**/.next
+**/next-env.d.ts

@@ -1,0 +1,21 @@
+@import 'tailwindcss';
+
+/* Colours and fonts from the design on Claude Design (Home, Stop and Map screens). */
+@theme {
+  --color-ink: #0e1a2b;
+  --color-paper: #f4f3ee;
+  --color-card: #ffffff;
+  --color-line: #e2e0d8;
+  --color-muted: #4a5363;
+  --color-bus: #f2b705;
+  --color-live: #0f7b6c;
+  --color-danger: #b42318;
+
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-display: var(--font-space-grotesk), var(--font-inter), system-ui, sans-serif;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
