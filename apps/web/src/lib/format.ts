@@ -1,0 +1,68 @@
+import type { Arrival } from './api';
+
+/** Under this many seconds away, an arrival shows as "Due". */
+export const DUE_SECONDS = 60;
+
+/** Minutes and seconds left, such as "3:07". Never negative. */
+export function formatCountdown(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+/** From this many seconds away, an arrival shows its clock time instead of a countdown. */
+export const CLOCK_SECONDS = 60 * 60;
+
+/**
+ * When an arrival is due: "Due" when it is about to arrive, whole minutes within the hour,
+ * and the clock time after that.
+ */
+export function formatWhen(seconds: number, expectedIso: string): { value: string; unit: string } {
+  if (seconds < DUE_SECONDS) {
+    return { value: 'Due', unit: '' };
+  }
+  if (seconds >= CLOCK_SECONDS) {
+    return { value: formatClock(expectedIso), unit: '' };
+  }
+  return { value: String(Math.floor(seconds / 60)), unit: 'min' };
+}
+
+/** A clock time in Dublin, such as "22:59". */
+export function formatClock(iso: string): string {
+  return new Intl.DateTimeFormat('en-IE', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: 'Europe/Dublin',
+  }).format(new Date(iso));
+}
+
+export type StatusTone = 'live' | 'scheduled' | 'problem';
+
+/** What a rider needs to know about an arrival, in a few words. */
+export function describeStatus(arrival: Arrival): { label: string; tone: StatusTone } {
+  switch (arrival.status) {
+    case 'canceled':
+      return { label: 'Cancelled', tone: 'problem' };
+    case 'skipped':
+      return { label: 'Not stopping here', tone: 'problem' };
+    case 'scheduled':
+      return { label: 'Scheduled', tone: 'scheduled' };
+    case 'realtime': {
+      const minutes = Math.round((arrival.delaySeconds ?? 0) / 60);
+      if (minutes === 0) {
+        return { label: 'Live · on time', tone: 'live' };
+      }
+      const late = minutes > 0;
+      return {
+        label: `Live · ${Math.abs(minutes)} min ${late ? 'late' : 'early'}`,
+        tone: 'live',
+      };
+    }
+  }
+}
+
+/** "12 s ago", "3 min ago". */
+export function formatAge(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  return whole < 60 ? `${whole} s ago` : `${Math.floor(whole / 60)} min ago`;
+}

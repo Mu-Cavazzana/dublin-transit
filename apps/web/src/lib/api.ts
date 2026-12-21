@@ -41,3 +41,29 @@ export function searchStops(query: string, signal?: AbortSignal): Promise<StopLi
   const params = new URLSearchParams({ q: query, limit: '10' });
   return getJson<StopList>(`/stops?${params}`, signal);
 }
+
+export type ArrivalStatus = 'realtime' | 'scheduled' | 'canceled' | 'skipped';
+
+export interface Arrival {
+  tripId: string;
+  route: { id: string; shortName: string | null; longName: string | null; type: number };
+  headsign: string | null;
+  status: ArrivalStatus;
+  scheduledArrival: string;
+  expectedArrival: string;
+  /** Seconds late (positive) or early (negative), or null without realtime data. */
+  delaySeconds: number | null;
+  minutes: number;
+}
+
+export interface StopArrivals {
+  stop: { id: string; code: string | null; name: string };
+  generatedAt: string;
+  realtimeUpdatedAt: string | null;
+  arrivals: Arrival[];
+}
+
+/** Next arrivals at a stop, with realtime predictions where the feed has them. */
+export function getArrivals(stopId: string, signal?: AbortSignal): Promise<StopArrivals> {
+  return getJson<StopArrivals>(`/stops/${encodeURIComponent(stopId)}/arrivals?limit=15`, signal);
+}

@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import type { Arrival } from './api';
+import { describeStatus, formatAge, formatClock, formatCountdown, formatWhen } from './format';
+
+const arrival = (overrides: Partial<Arrival>): Arrival => ({
+  tripId: 'T1',
+  route: { id: 'R1', shortName: '46A', longName: null, type: 3 },
+  headsign: 'Dún Laoghaire',
+  status: 'realtime',
+  scheduledArrival: '2026-12-21T10:00:00.000Z',
+  expectedArrival: '2026-12-21T10:02:00.000Z',
+  delaySeconds: 120,
+  minutes: 2,
+  ...overrides,
+});
+
+describe('formatCountdown', () => {
+  it.each([
+    [237, '3:57'],
+    [65.9, '1:05'],
+    [0, '0:00'],
+    [-5, '0:00'],
+  ])('%p s → %s', (seconds, expected) => {
+    expect(formatCountdown(seconds)).toBe(expected);
+  });
+});
+
+describe('formatWhen', () => {
+  const expected = '2026-12-21T23:45:00Z';
+
+  it('shows "Due" under a minute', () => {
+    expect(formatWhen(59, expected)).toEqual({ value: 'Due', unit: '' });
+  });
+
+  it('rounds down to whole minutes within the hour', () => {
+    expect(formatWhen(359, expected)).toEqual({ value: '5', unit: 'min' });
+    expect(formatWhen(3599, expected)).toEqual({ value: '59', unit: 'min' });
+  });
+
+  it('shows the clock time an hour or more ahead', () => {
+    expect(formatWhen(3600, expected)).toEqual({ value: '23:45', unit: '' });
+  });
+});
+
+describe('formatClock', () => {
+  it('uses Dublin time, which is GMT in winter and GMT+1 in summer', () => {
+    expect(formatClock('2026-12-21T22:59:00Z')).toBe('22:59');
+    expect(formatClock('2026-07-01T22:59:00Z')).toBe('23:59');
+  });
+});
+
+describe('describeStatus', () => {
+  it.each([
+    [{ delaySeconds: 120 }, 'Live · 2 min late', 'live'],
+    [{ delaySeconds: -60 }, 'Live · 1 min early', 'live'],
+    [{ delaySeconds: 20 }, 'Live · on time', 'live'],
+    [{ status: 'scheduled', delaySeconds: null }, 'Scheduled', 'scheduled'],
+    [{ status: 'canceled' }, 'Cancelled', 'problem'],
+    [{ status: 'skipped' }, 'Not stopping here', 'problem'],
+  ] as const)('%o → %s', (overrides, label, tone) => {
+    expect(describeStatus(arrival(overrides))).toEqual({ label, tone });
+  });
+});
+
+describe('formatAge', () => {
+  it.each([
+    [12, '12 s ago'],
+    [185, '3 min ago'],
+  ])('%p s → %s', (seconds, expected) => {
+    expect(formatAge(seconds)).toBe(expected);
+  });
+});
