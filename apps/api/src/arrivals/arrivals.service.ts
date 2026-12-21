@@ -16,10 +16,13 @@ import {
 
 /** How far ahead to look for arrivals. */
 export const LOOKAHEAD_SECONDS = 2 * 3600;
-/** How far back to look, so buses running late are still listed. */
-export const LOOKBACK_SECONDS = 30 * 60;
-/** Upper bound on scheduled rows read per service day. */
-const MAX_CANDIDATES = 300;
+/** How far back to look, so buses running up to this late are still listed. */
+export const LOOKBACK_SECONDS = 2 * 3600;
+/**
+ * Upper bound on scheduled rows read per service day. Buses that already left count too, so it
+ * leaves room for a very busy stop: one bus every 15 seconds.
+ */
+const MAX_CANDIDATES = 1000;
 
 type ArrivalRoute = { id: string; shortName: string | null; longName: string | null; type: number };
 
@@ -55,6 +58,17 @@ export interface StopArrivals {
 }
 
 const toIso = (epochSeconds: number) => new Date(epochSeconds * 1000).toISOString();
+
+/**
+ * The service days whose trips can fall inside the time window around now. Trips after midnight
+ * belong to the previous day (times such as 25:10:00) or to the next one (00:20:00).
+ */
+function serviceDatesAround(now: number): LocalDate[] {
+  const today = localDateAt(now);
+  const tomorrow = addDays(today, 1);
+  const dates = [addDays(today, -1), today];
+  return serviceDayStart(tomorrow) <= now + LOOKAHEAD_SECONDS ? [...dates, tomorrow] : dates;
+}
 
 @Injectable()
 export class ArrivalsService {
@@ -110,11 +124,9 @@ export class ArrivalsService {
       ]),
     ];
 
-    // Trips after midnight belong to the previous service day (times such as 25:10:00).
-    const today = localDateAt(now);
     const candidates = (
       await Promise.all(
-        [addDays(today, -1), today].map((date) => this.scheduledStops(stopIds, date, now)),
+        serviceDatesAround(now).map((date) => this.scheduledStops(stopIds, date, now)),
       )
     ).flat();
 

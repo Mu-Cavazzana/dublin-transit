@@ -67,7 +67,11 @@ export class RealtimePollerService implements OnApplicationBootstrap, OnApplicat
     this.running = true;
     try {
       const feed = await this.client.fetchTripUpdates();
-      await this.cache.saveFeed(feed);
+      if (!(await this.cache.saveFeed(feed))) {
+        const generatedAt = new Date(feed.timestamp * 1000).toISOString();
+        this.logger.warn(`Ignored an old GTFS-Realtime feed, generated at ${generatedAt}`);
+        return false;
+      }
       this.logger.debug(`Cached ${feed.tripUpdates.length} trip updates`);
       return true;
     } catch (error) {

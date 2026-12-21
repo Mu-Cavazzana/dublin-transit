@@ -4,6 +4,7 @@ import type Redis from 'ioredis';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
+import type { StopArrivals } from '../src/arrivals/arrivals.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import {
   FEED_TIMESTAMP_KEY,
@@ -93,7 +94,10 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
         departureSeconds: arrival,
       })),
     });
+  });
 
+  beforeEach(async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(NOW);
     await app.get(RealtimeCacheService).saveFeed({
       timestamp: NOW / 1000 - 30,
       tripUpdates: [
@@ -116,10 +120,6 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
         },
       ],
     });
-  });
-
-  beforeEach(() => {
-    jest.spyOn(Date, 'now').mockReturnValue(NOW);
   });
 
   afterEach(() => {
@@ -165,6 +165,84 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
           minutes: 14,
         },
       ],
+    });
+  });
+
+  describe('at a stop with many kinds of trips', () => {
+    const calendar = (serviceId: string, startDate: string, endDate: string) => ({
+      serviceId,
+      monday: true,
+      tuesday: true,
+      wednesday: true,
+      thursday: true,
+      friday: true,
+      saturday: true,
+      sunday: true,
+      startDate: new Date(startDate),
+      endDate: new Date(endDate),
+    });
+    const trips = [
+      { id: 'E2E_LEFT', serviceId: 'E2E_CURRENT', time: hms(9, 59) },
+      { id: 'E2E_NEXT', serviceId: 'E2E_CURRENT', time: hms(10, 1), stopHeadsign: 'City Centre' },
+      { id: 'E2E_LAST_IN_WINDOW', serviceId: 'E2E_CURRENT', time: hms(12, 0) },
+      { id: 'E2E_PAST_WINDOW', serviceId: 'E2E_CURRENT', time: hms(12, 1) },
+      { id: 'E2E_EXPIRED', serviceId: 'E2E_ENDED_YESTERDAY', time: hms(10, 30) },
+      { id: 'E2E_FUTURE', serviceId: 'E2E_STARTS_TOMORROW', time: hms(10, 30) },
+      { id: 'E2E_AFTER_MIDNIGHT', serviceId: 'E2E_STARTS_TOMORROW', time: hms(0, 20) },
+    ];
+
+    const listTrips = async () => {
+      const response = await request(app.getHttpServer())
+        .get('/stops/E2E_STREET/arrivals')
+        .expect(200);
+      return (response.body as StopArrivals).arrivals.map(({ tripId, headsign }) => [
+        tripId,
+        headsign,
+      ]);
+    };
+
+    beforeAll(async () => {
+      await prisma.stop.create({
+        data: { id: 'E2E_STREET', name: 'Test Street', lat: 53.36, lon: -6.27 },
+      });
+      await prisma.calendar.createMany({
+        data: [
+          calendar('E2E_CURRENT', '2026-12-17', '2026-12-17'),
+          calendar('E2E_ENDED_YESTERDAY', '2026-01-01', '2026-12-16'),
+          calendar('E2E_STARTS_TOMORROW', '2026-12-18', '2027-12-31'),
+        ],
+      });
+      await prisma.trip.createMany({
+        data: trips.map(({ id, serviceId }) => ({
+          id,
+          serviceId,
+          routeId: 'E2E_ROUTE',
+          headsign: 'Dun Laoghaire',
+        })),
+      });
+      await prisma.stopTime.createMany({
+        data: trips.map(({ id, time, stopHeadsign }) => ({
+          tripId: id,
+          stopId: 'E2E_STREET',
+          stopSequence: 1,
+          arrivalSeconds: time,
+          departureSeconds: time,
+          stopHeadsign,
+        })),
+      });
+    });
+
+    it('lists the next two hours of the services that run today', async () => {
+      expect(await listTrips()).toEqual([
+        ['E2E_NEXT', 'City Centre'],
+        ['E2E_LAST_IN_WINDOW', 'Dun Laoghaire'],
+      ]);
+    });
+
+    it('lists the first trips of tomorrow before midnight', async () => {
+      jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-17T23:50:00Z'));
+
+      expect(await listTrips()).toEqual([['E2E_AFTER_MIDNIGHT', 'Dun Laoghaire']]);
     });
   });
 

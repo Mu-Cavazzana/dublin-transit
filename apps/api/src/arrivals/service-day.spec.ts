@@ -63,7 +63,15 @@ describe('service day helpers', () => {
     expect(toGtfsDate(date)).toBe('20260105');
   });
 
-  it('returns the weekday name used by calendar.txt', () => {
-    expect(weekdayOf({ year: 2026, month: 12, day: 17 })).toBe('thursday');
+  it.each([
+    [14, 'monday'],
+    [15, 'tuesday'],
+    [16, 'wednesday'],
+    [17, 'thursday'],
+    [18, 'friday'],
+    [19, 'saturday'],
+    [20, 'sunday'],
+  ])('names %i December 2026 as calendar.txt does: %s', (day, weekday) => {
+    expect(weekdayOf({ year: 2026, month: 12, day })).toBe(weekday);
   });
 });
