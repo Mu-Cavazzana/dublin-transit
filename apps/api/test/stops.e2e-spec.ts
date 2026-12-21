@@ -128,6 +128,10 @@ describe('GET /stops (e2e)', () => {
     ['an invalid bbox', '/stops?bbox=1,2,3'],
     ['a limit that is not a number', `/stops?bbox=${BOX}&limit=abc`],
     ['a limit over 500', `/stops?bbox=${BOX}&limit=501`],
+    ['a repeated q', '/stops?q=dun&q=road'],
+    ['a repeated bbox', `/stops?bbox=${BOX}&bbox=${BOX}`],
+    ['a null character in q', '/stops?q=dun%00'],
+    ['a null character in a stop id', '/stops/E2E%00/arrivals'],
   ])('answers 400 for %s', async (_label, url) => {
     await request(app.getHttpServer()).get(url).expect(400);
   });

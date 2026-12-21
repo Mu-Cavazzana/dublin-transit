@@ -254,6 +254,21 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
     expect((response.body as { arrivals: unknown[] }).arrivals).toHaveLength(1);
   });
 
+  it('shows the timetable while Redis is down', async () => {
+    redis.disconnect();
+
+    const response = await request(app.getHttpServer()).get('/stops/E2E_STATION/arrivals');
+    await redis.connect();
+
+    expect(response.status).toBe(200);
+    const { realtimeUpdatedAt, arrivals } = response.body as StopArrivals;
+    expect(realtimeUpdatedAt).toBeNull();
+    expect(arrivals.map(({ tripId, status }) => [tripId, status])).toEqual([
+      ['E2E_T1', 'scheduled'],
+      ['E2E_T2', 'scheduled'],
+    ]);
+  });
+
   it('answers 400 for an invalid limit', async () => {
     await request(app.getHttpServer()).get('/stops/E2E_STATION/arrivals?limit=0').expect(400);
     await request(app.getHttpServer()).get('/stops/E2E_STATION/arrivals?limit=abc').expect(400);

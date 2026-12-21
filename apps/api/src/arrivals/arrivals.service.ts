@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { type CachedForecast, LuasForecastService } from '../luas/luas-forecast.service';
 import type { LuasDirection, LuasLine } from '../luas/luas-xml';
 import { PrismaService } from '../prisma/prisma.service';
+import type { RealtimeTripUpdate } from '../realtime/gtfs-realtime-decoder';
 import { RealtimeCacheService } from '../realtime/realtime-cache.service';
 import { predictArrival, type ArrivalStatus } from './arrival-prediction';
 import {
@@ -45,11 +46,15 @@ export interface Arrival {
 
 export interface StopArrivals {
   stop: { id: string; code: string | null; name: string; lat: number; lon: number };
-  /**
-   * Set at a Luas stop. The arrivals then come from the live Luas forecast, or from the
-   * timetable while the Luas API is unavailable, and message is null.
-   */
-  luas: { code: string; line: LuasLine; message: string | null } | null;
+  /** Set at a Luas stop. */
+  luas: {
+    code: string;
+    line: LuasLine;
+    /** Where the arrivals come from: the timetable while the live forecast is unavailable. */
+    source: 'forecast' | 'timetable';
+    /** The line's service message, or null when the forecast has none or is unavailable. */
+    message: string | null;
+  } | null;
   /** When this response was computed. */
   generatedAt: string;
   /** When the realtime feed or Luas forecast used here was generated, or null when there is none. */
@@ -72,6 +77,8 @@ function serviceDatesAround(now: number): LocalDate[] {
 
 @Injectable()
 export class ArrivalsService {
+  private readonly logger = new Logger(ArrivalsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeCacheService,
@@ -107,7 +114,12 @@ export class ArrivalsService {
       if (forecast) {
         return {
           stop: stopSummary,
-          luas: { code: luasStop.code, line: luasStop.line, message: forecast.message },
+          luas: {
+            code: luasStop.code,
+            line: luasStop.line,
+            source: 'forecast',
+            message: forecast.message,
+          },
           generatedAt: toIso(now),
           realtimeUpdatedAt: toIso(forecast.fetchedAt),
           arrivals: await this.luasArrivals(luasStop.line, forecast, limit, now),
@@ -130,9 +142,8 @@ export class ArrivalsService {
       )
     ).flat();
 
-    const [tripUpdates, feedTimestamp] = await Promise.all([
-      this.realtime.getTripUpdates([...new Set(candidates.map((c) => c.tripId))]),
-      this.realtime.getFeedTimestamp(),
+    const { tripUpdates, feedTimestamp } = await this.realtimeOf([
+      ...new Set(candidates.map((candidate) => candidate.tripId)),
     ]);
 
     const arrivals = candidates
@@ -163,11 +174,33 @@ export class ArrivalsService {
 
     return {
       stop: stopSummary,
-      luas: luasStop && { code: luasStop.code, line: luasStop.line, message: null },
+      luas: luasStop && {
+        code: luasStop.code,
+        line: luasStop.line,
+        source: 'timetable',
+        message: null,
+      },
       generatedAt: toIso(now),
       realtimeUpdatedAt: feedTimestamp === null ? null : toIso(feedTimestamp),
       arrivals,
     };
+  }
+
+  /** Realtime data for the trips. While Redis fails there is none, and the timetable applies. */
+  private async realtimeOf(tripIds: string[]): Promise<{
+    tripUpdates: Map<string, RealtimeTripUpdate>;
+    feedTimestamp: number | null;
+  }> {
+    try {
+      const [tripUpdates, feedTimestamp] = await Promise.all([
+        this.realtime.getTripUpdates(tripIds),
+        this.realtime.getFeedTimestamp(),
+      ]);
+      return { tripUpdates, feedTimestamp };
+    } catch (error) {
+      this.logger.warn(`No realtime data, using the timetable: ${(error as Error).message}`);
+      return { tripUpdates: new Map(), feedTimestamp: null };
+    }
   }
 
   /** Trams from a live Luas forecast, soonest first. Minutes count from when it was fetched. */
