@@ -15,6 +15,7 @@ import {
   type StatusTone,
 } from '@/lib/format';
 import { BackIcon } from './icons';
+import { SaveButton } from './save-button';
 import { StopsMap } from './stops-map';
 import { RouteBadge } from './ui';
 
@@ -110,6 +111,9 @@ function ArrivalsBoard({
         >
           <BackIcon size={22} />
         </Link>
+        <div className="absolute top-4 right-4">
+          <SaveButton stop={stop} />
+        </div>
       </div>
 
       <div className="relative z-10 -mt-5 flex flex-1 flex-col gap-3.5 rounded-t-[20px] bg-paper px-4 pt-2.5 pb-8 shadow-sheet">

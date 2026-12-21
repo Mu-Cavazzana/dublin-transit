@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AREA_DELAY_MS } from '@/hooks/use-stops-in-area';
 import type { StopSummary } from '@/lib/api';
+import { readFavourites, saveFavourite } from '@/lib/favourites';
 import { HomeView } from './home-view';
 import type { MapView } from './stops-map';
 
@@ -108,6 +109,7 @@ describe('HomeView', () => {
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     vi.setSystemTime(NOW);
+    localStorage.clear();
     fetchMock = vi.fn((url: string) => Promise.resolve(respond(url)));
     vi.stubGlobal('fetch', fetchMock);
   });
@@ -165,6 +167,40 @@ describe('HomeView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Close stop' }));
     expect(screen.getByRole('heading', { name: 'Catch your bus' })).toBeInTheDocument();
+  });
+
+  it('lists saved stops with their next bus', async () => {
+    saveFavourite(westmoreland);
+    render(<HomeView />);
+    await flush(0);
+
+    const saved = screen.getByRole('heading', { name: 'Saved' }).parentElement!;
+    const link = within(saved).getByRole('link', { name: /Westmoreland Street/ });
+    expect(link).toHaveAttribute('href', '/stops/8220DB000319');
+    expect(link).toHaveTextContent('Stop 319 · E2 Harristown');
+    expect(link).toHaveTextContent('12 min');
+    expect(link).toHaveTextContent('Live');
+  });
+
+  it('suggests saving stops when there are none', () => {
+    render(<HomeView />);
+
+    expect(screen.getByText(/Tap Save on a stop/)).toBeInTheDocument();
+  });
+
+  it('saves a stop from its preview', async () => {
+    render(<HomeView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Map pin Aston Quay' }));
+    await flush(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Aston Quay' }));
+
+    expect(readFavourites().map((stop) => stop.id)).toEqual(['8220DB000325']);
+    expect(
+      screen.getByRole('button', { name: 'Remove Aston Quay from saved stops' }),
+    ).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('links the search field to the search page', () => {
