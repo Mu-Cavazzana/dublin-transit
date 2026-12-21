@@ -82,7 +82,8 @@ Planned improvements that are not tied to a milestone:
 │       │   ├── health/      # GET /health (PostgreSQL and Redis checks)
 │       │   ├── prisma/      # PrismaService
 │       │   ├── realtime/    # GTFS-Realtime decoder, NTA client and polling worker
-│       │   └── redis/       # Shared Redis client
+│       │   ├── redis/       # Shared Redis client
+│       │   └── stops/       # GET /stops (search by name or code, stops on the map)
 │       └── test/            # End-to-end tests and GTFS fixtures
 ├── docker-compose.yml       # PostgreSQL and Redis for local development
 └── .env.example             # Template for the local .env file
@@ -198,6 +199,43 @@ How it works:
   on the same trip carries forward, as the GTFS-Realtime spec describes.
 - Cached predictions expire after five minutes, so if the worker stops, the API falls back
   to the timetable instead of showing old predictions.
+
+### Finding stops
+
+`GET /stops` lists stops, either for a search or for an area of the map:
+
+```bash
+# By name or stop number, ignoring case and accents ("dun laoghaire" finds "Dún Laoghaire")
+curl "http://localhost:3000/stops?q=westmoreland"
+
+# Inside a map area: minLon,minLat,maxLon,maxLat, closest to its centre first
+curl "http://localhost:3000/stops?bbox=-6.265,53.344,-6.255,53.350"
+```
+
+```json
+{
+  "stops": [
+    {
+      "id": "8220DB000319",
+      "code": "319",
+      "name": "Westmoreland Street",
+      "lat": 53.34622,
+      "lon": -6.25929,
+      "isStation": false
+    }
+  ],
+  "truncated": false
+}
+```
+
+- A search returns up to `limit` stops (default 10, at most 50): an exact stop number first,
+  then names that start with the query, then names that contain it.
+- A map area returns up to `limit` stops (default 200, at most 500). `truncated` is `true`
+  when more stops are in the area, so the map can ask the user to zoom in.
+- Platforms that belong to a station are left out: the station is listed instead, and its
+  arrivals include every platform.
+- Browsers can call the API only from the origins in `WEB_ORIGIN` (default
+  `http://localhost:3001`, the web app in development).
 
 ### Useful scripts
 
