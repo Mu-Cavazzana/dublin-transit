@@ -42,6 +42,9 @@ function createPrisma(timetable: FakeTimetable) {
       ),
       findMany: jest.fn().mockResolvedValue([]),
     },
+    luasPlatform: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     calendar: {
       findMany: jest.fn(({ where }: { where: Record<string, unknown> }) =>
         Promise.resolve(
@@ -246,6 +249,21 @@ describe('ArrivalsService', () => {
 
     const { where } = prisma.stopTime.findMany.mock.calls[0][0];
     expect(where.stopId.in).toEqual(['S1', 'S1A', 'S1B']);
+  });
+
+  it('looks at both platforms of a Luas stop', async () => {
+    const { service, prisma } = createService(weekdayTimetable([]));
+    // The platforms of the Luas stop that S1 belongs to, S1 included.
+    prisma.luasPlatform.findMany.mockResolvedValue([{ stopId: 'S1' }, { stopId: 'S2' }]);
+
+    await service.getArrivals('S1', 10, now);
+
+    expect(prisma.luasPlatform.findMany).toHaveBeenCalledWith({
+      where: { luasStop: { platforms: { some: { stopId: 'S1' } } } },
+      select: { stopId: true },
+    });
+    const { where } = prisma.stopTime.findMany.mock.calls[0][0];
+    expect(where.stopId.in).toEqual(['S1', 'S2']);
   });
 
   it('throws NotFoundException for an unknown stop', async () => {

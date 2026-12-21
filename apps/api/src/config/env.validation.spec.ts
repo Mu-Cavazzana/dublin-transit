@@ -15,6 +15,7 @@ describe('validateEnv', () => {
       GTFS_STATIC_URL: 'https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip',
       GTFSR_TRIP_UPDATES_URL: 'https://api.nationaltransport.ie/gtfsr/v2/TripUpdates',
       GTFSR_POLL_INTERVAL_SECONDS: 60,
+      LUAS_API_URL: 'https://luasforecasts.rpa.ie/xml/get.ashx',
     });
   });
 

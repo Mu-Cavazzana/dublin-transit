@@ -30,6 +30,8 @@ export const envSchema = z.object({
   GTFS_STATIC_URL: z
     .url()
     .default('https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip'),
+  // Luas forecasting API: the stop list and the next trams per stop. Needs no key.
+  LUAS_API_URL: z.url().default('https://luasforecasts.rpa.ie/xml/get.ashx'),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -19,7 +19,8 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "postinstall": "prisma generate",
-    "gtfs:import": "nest build && node dist/gtfs/import-gtfs.cli.js"
+    "gtfs:import": "nest build && node dist/gtfs/import-gtfs.cli.js",
+    "luas:import": "nest build && node dist/luas/import-luas.cli.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.7.0",
@@ -30,6 +31,7 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "csv-parse": "^7.0.3",
+    "fast-xml-parser": "^5.12.1",
     "gtfs-realtime-bindings": "^2.2.0",
     "ioredis": "^6.2.0",
     "reflect-metadata": "^0.2.2",
