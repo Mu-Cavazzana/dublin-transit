@@ -7,6 +7,7 @@ import { useStopsInArea } from '@/hooks/use-stops-in-area';
 import type { StopSummary } from '@/lib/api';
 import { distanceMetres, formatWalk, type LngLat } from '@/lib/geo';
 import { BusIcon, ChevronIcon, LocateIcon, SearchIcon } from './icons';
+import { SavedStops } from './saved-stops';
 import { StopPreview } from './stop-preview';
 import { StopsMap, type CameraTarget, type MapView } from './stops-map';
 import { BrandPill, RowIcon } from './ui';
@@ -124,6 +125,8 @@ export function HomeView() {
                 Your location is not available right now. Move the map to find stops.
               </p>
             )}
+
+            <SavedStops />
 
             <div className="flex flex-col">
               <h2 className="mb-1 font-display text-lg font-bold">

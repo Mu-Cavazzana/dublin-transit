@@ -3,6 +3,7 @@ import { Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REFRESH_MS } from '@/hooks/use-stop-arrivals';
 import type { Arrival, StopArrivals } from '@/lib/api';
+import { readFavourites } from '@/lib/favourites';
 import { StopView } from './stop-view';
 
 // MapLibre needs WebGL, which jsdom does not have.
@@ -77,6 +78,7 @@ describe('StopView', () => {
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     vi.setSystemTime(NOW);
+    localStorage.clear();
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
   });
@@ -178,6 +180,29 @@ describe('StopView', () => {
     expect(within(next).getByText('23:55')).toBeInTheDocument();
     expect(within(next).getByText('expected')).toBeInTheDocument();
     expect(screen.getByRole('listitem')).toHaveTextContent('00:15');
+  });
+
+  it('saves the stop to favourites and removes it again', async () => {
+    fetchMock.mockResolvedValue(Response.json(board(arrivals)));
+    await renderStop();
+
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toHaveAttribute('aria-pressed', 'false');
+
+    await act(async () => save.click());
+    expect(screen.getByRole('button', { name: 'Saved' })).toHaveAttribute('aria-pressed', 'true');
+    expect(readFavourites()).toEqual([
+      {
+        id: '8220DB000319',
+        code: '319',
+        name: 'Westmoreland Street',
+        lat: 53.34622,
+        lon: -6.25929,
+      },
+    ]);
+
+    await act(async () => screen.getByRole('button', { name: 'Saved' }).click());
+    expect(readFavourites()).toEqual([]);
   });
 
   it('says when nothing is coming', async () => {

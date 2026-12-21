@@ -6,6 +6,7 @@ import { useStopArrivals } from '@/hooks/use-stop-arrivals';
 import type { StopSummary } from '@/lib/api';
 import { formatWhen } from '@/lib/format';
 import { CloseIcon } from './icons';
+import { SaveButton } from './save-button';
 import { RouteBadge } from './ui';
 
 /** How many arrivals the map preview shows. */
@@ -33,14 +34,17 @@ export function StopPreview({
           </h1>
           <p className="text-sm text-muted">{subtitle}</p>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close stop"
-          className="flex size-11 shrink-0 items-center justify-center rounded-full bg-surface"
-        >
-          <CloseIcon size={18} />
-        </button>
+        <div className="flex shrink-0 gap-2">
+          <SaveButton stop={stop} variant="round" />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close stop"
+            className="flex size-11 items-center justify-center rounded-full bg-surface"
+          >
+            <CloseIcon size={18} />
+          </button>
+        </div>
       </div>
 
       <div aria-live="polite">
