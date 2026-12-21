@@ -13,6 +13,7 @@ describe('validateEnv', () => {
       PORT: 3000,
       WEB_ORIGIN: ['http://localhost:3001'],
       GTFS_STATIC_URL: 'https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip',
+      GTFS_OPERATORS: ['Dublin Bus', 'Go-Ahead', 'Luas'],
       GTFSR_TRIP_UPDATES_URL: 'https://api.nationaltransport.ie/gtfsr/v2/TripUpdates',
       GTFSR_POLL_INTERVAL_SECONDS: 60,
       LUAS_API_URL: 'https://luasforecasts.rpa.ie/xml/get.ashx',
@@ -44,6 +45,16 @@ describe('validateEnv', () => {
       validateEnv({ ...validEnv, WEB_ORIGIN: 'http://localhost:3001, https://transit.example' })
         .WEB_ORIGIN,
     ).toEqual(['http://localhost:3001', 'https://transit.example']);
+  });
+
+  it('imports the Dublin operators unless GTFS_OPERATORS says otherwise', () => {
+    const operators = (value?: string) =>
+      validateEnv({ ...validEnv, GTFS_OPERATORS: value }).GTFS_OPERATORS;
+
+    expect(operators()).toEqual(['Dublin Bus', 'Go-Ahead', 'Luas']);
+    expect(operators('Irish Rail, Luas')).toEqual(['Irish Rail', 'Luas']);
+    // Empty means every operator in the feed.
+    expect(operators('')).toEqual([]);
   });
 
   it('rejects a WEB_ORIGIN that is not a URL', () => {

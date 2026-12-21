@@ -59,11 +59,14 @@ describe('GTFS parsers', () => {
     it('parseInteger only accepts whole numbers', () => {
       expect(parseInteger('42', 'x')).toBe(42);
       expect(() => parseInteger('4.2', 'x')).toThrow(GtfsParseError);
+      // PostgreSQL's INTEGER has 32 bits.
+      expect(() => parseInteger('2147483648', 'x')).toThrow(GtfsParseError);
     });
 
     it('parseFloatField parses coordinates', () => {
       expect(parseFloatField('-6.2610', 'stop_lon')).toBe(-6.261);
       expect(() => parseFloatField('abc', 'stop_lon')).toThrow(GtfsParseError);
+      expect(() => parseFloatField('1e999', 'stop_lon')).toThrow(GtfsParseError);
     });
 
     it('parseFlag accepts only 0 and 1', () => {

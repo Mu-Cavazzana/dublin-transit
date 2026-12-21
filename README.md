@@ -156,7 +156,7 @@ in the API's `.env`.
 ### Importing the static timetable
 
 The importer loads stops, routes, trips, stop times and service calendars from a GTFS zip
-into PostgreSQL. It streams each file straight from the zip and inserts rows in batches, so it
+into PostgreSQL. It streams each file straight from the zip into the database with `COPY`, so it
 never loads a whole file, such as the multi-million-row `stop_times.txt`, into memory.
 
 ```bash
@@ -178,15 +178,24 @@ Explorer plan does not; the no-cost Hobbyist/Academic plan (for non-commercial p
 application) and the paid plans do. See
 [Transitland plans and pricing](https://www.transit.land/plans-pricing/).
 
-The full Irish timetable has about 10 million stop times, so the import takes around
-20 minutes on a laptop.
+The feed covers all of Ireland. By default the importer keeps the operators in Dublin: Dublin
+Bus, Go-Ahead Ireland and Luas, with the stops they serve. To change that, set `GTFS_OPERATORS`
+in `.env` to a list of names, or parts of names, separated by commas. Leave it empty to import
+every operator, about 10 million stop times.
+
+A test feed with 3 million stop times took about half a minute.
 
 How it behaves:
 
-- It checks that all required files are in the zip before touching the database.
-- Each run replaces the previous timetable.
-- Invalid rows are skipped, counted and logged, instead of stopping the import.
+- It loads the new timetable into separate tables, in the `gtfs_staging` schema, and swaps them
+  with the current ones at the end, all at once. The API keeps answering during the import, and
+  if the import fails, the current timetable stays.
+- Rows that are invalid, repeated or point to something that is not in the feed are skipped,
+  counted and logged. If that happens to more than 1% of a file (and more than 10 rows), the file
+  is damaged and the import stops.
+- Only one import runs at a time.
 - Every run is recorded in the `gtfs_imports` table with its status and row counts.
+- Nobody can board at the last stop of a trip, so its arrivals do not list that trip.
 - GTFS times past midnight (such as `25:10:00`) are stored as seconds after the start of
   the service day.
 - At the end it updates the Luas stops (see below). If the Luas API is down, it keeps the Luas

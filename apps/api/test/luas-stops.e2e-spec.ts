@@ -293,4 +293,34 @@ describe('Luas stops (e2e)', () => {
     expect(result).toMatchObject({ stops: 2, platforms: 2 });
     await expect(luas.refresh()).rejects.toThrow('Could not reach the Luas API');
   });
+
+  describe('when an update of the stops goes wrong', () => {
+    const stored = () =>
+      prisma.luasStop.findMany({ orderBy: { code: 'asc' }, include: { platforms: true } });
+
+    it('refuses a list that lost many of the stops of a line', async () => {
+      const before = await stored();
+      const [, , withoutBeta] = /^(.*?)(<stop abrev="ZQB".*?<\/stop>)/.exec(LUAS_XML)!;
+      jest
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(new Response(LUAS_XML.replace(withoutBeta, '')));
+
+      await expect(luas.refresh()).rejects.toThrow(
+        'The Luas list has only 1 of the 2 green line stops',
+      );
+
+      expect(await stored()).toEqual(before);
+    });
+
+    it('keeps the links when it cannot read the platforms', async () => {
+      const before = await stored();
+      jest.spyOn(globalThis, 'fetch').mockImplementation(luasApi);
+      jest.spyOn(prisma, '$queryRaw').mockRejectedValueOnce(new Error('Connection lost'));
+
+      await expect(luas.refresh()).rejects.toThrow('Connection lost');
+
+      expect(before.flatMap((stop) => stop.platforms)).not.toEqual([]);
+      expect(await stored()).toEqual(before);
+    });
+  });
 });
