@@ -26,7 +26,7 @@ async function buildZip(path: string, exclude: string[] = []): Promise<void> {
   await finished(zip.outputStream.pipe(createWriteStream(path)));
 }
 
-// Needs PostgreSQL running with migrations applied.
+// Replaces the whole timetable, so it runs on the test database only (see test-env.ts).
 describe('GtfsImporterService (e2e)', () => {
   let app: INestApplicationContext;
   let importer: GtfsImporterService;
