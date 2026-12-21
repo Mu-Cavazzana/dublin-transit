@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useId, useState } from 'react';
 import { searchStops, type StopSummary } from '@/lib/api';
+import { ChevronIcon, PinIcon } from './icons';
+import { RowIcon } from './ui';
 
 /** Waits this long after the last keystroke before searching. */
 export const SEARCH_DELAY_MS = 250;
@@ -19,7 +21,8 @@ export function isSearchable(query: string): boolean {
   return trimmed.length >= 2 || /^\d+$/.test(trimmed);
 }
 
-export function StopSearch() {
+/** Search for stops by name or number. `mapLink` shows under the field before results. */
+export function StopSearch({ mapLink }: { mapLink?: React.ReactNode }) {
   const [query, setQuery] = useState('');
   const [state, setState] = useState<SearchState>({ status: 'idle' });
   const resultsId = useId();
@@ -50,46 +53,54 @@ export function StopSearch() {
   const shown: SearchState = isSearchable(query) ? state : { status: 'idle' };
 
   return (
-    <div className="flex flex-col gap-3">
-      <label className="flex h-13 items-center gap-2.5 rounded-2xl border-[1.5px] border-ink bg-card px-4 focus-within:ring-4 focus-within:ring-bus/60">
-        <SearchIcon />
-        <span className="sr-only">Search stops</span>
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Stop name or number"
-          autoComplete="off"
-          aria-controls={resultsId}
-          className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted"
-        />
-      </label>
+    <div className="flex flex-col">
+      <div className="px-4 pt-3 pb-3 shadow-[0_1px_0_var(--color-line)]">
+        <label className="flex h-13 items-center gap-2.5 rounded-xl border-2 border-ink bg-surface pr-1.5 pl-4">
+          <span aria-hidden="true" className="size-2 shrink-0 rounded-[2px] bg-ink" />
+          <span className="sr-only">Search stops</span>
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Stop name or number"
+            autoComplete="off"
+            autoFocus
+            aria-controls={resultsId}
+            className="min-w-0 flex-1 bg-transparent text-[17px] font-medium outline-none placeholder:text-muted"
+          />
+        </label>
+      </div>
 
-      <div id={resultsId} aria-live="polite">
-        {shown.status === 'loading' && <p className="px-1 text-sm text-muted">Searching…</p>}
+      {mapLink && <div className="border-b-8 border-surface">{mapLink}</div>}
+
+      <div id={resultsId} aria-live="polite" className="px-4">
+        {shown.status === 'loading' && <p className="py-4 text-sm text-muted">Searching…</p>}
         {shown.status === 'error' && (
-          <p className="px-1 text-sm text-danger">
+          <p className="py-4 text-sm text-danger">
             Could not reach the server. Check your connection and try again.
           </p>
         )}
         {shown.status === 'done' && shown.stops.length === 0 && (
-          <p className="px-1 text-sm text-muted">No stops match “{shown.query}”.</p>
+          <p className="py-4 text-sm text-muted">No stops match “{shown.query}”.</p>
         )}
         {shown.status === 'done' && shown.stops.length > 0 && (
-          <ul className="flex flex-col overflow-hidden rounded-2xl border border-line bg-card">
+          <ul className="flex flex-col">
             {shown.stops.map((stop) => (
-              <li key={stop.id} className="border-line not-last:border-b">
+              <li key={stop.id} className="border-b border-line">
                 <Link
                   href={`/stops/${encodeURIComponent(stop.id)}`}
-                  className="flex min-h-14 items-center justify-between gap-3 px-4 py-3 hover:bg-paper focus-visible:bg-paper focus-visible:outline-none"
+                  className="flex min-h-[68px] items-center gap-3.5 py-2 focus-visible:bg-surface focus-visible:outline-none"
                 >
-                  <span className="flex min-w-0 flex-col">
+                  <RowIcon>
+                    <PinIcon />
+                  </RowIcon>
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate font-semibold">{stop.name}</span>
                     <span className="text-sm text-muted">
                       {stop.isStation ? 'Station' : stop.code ? `Stop ${stop.code}` : 'Stop'}
                     </span>
                   </span>
-                  <ChevronIcon />
+                  <ChevronIcon size={18} className="text-muted" />
                 </Link>
               </li>
             ))}
@@ -97,42 +108,5 @@ export function StopSearch() {
         )}
       </div>
     </div>
-  );
-}
-
-function SearchIcon() {
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      aria-hidden="true"
-    >
-      <circle cx="11" cy="11" r="7" />
-      <path d="M20 20l-3.5-3.5" />
-    </svg>
-  );
-}
-
-function ChevronIcon() {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="shrink-0 text-muted"
-      aria-hidden="true"
-    >
-      <path d="M9 5l7 7-7 7" />
-    </svg>
   );
 }

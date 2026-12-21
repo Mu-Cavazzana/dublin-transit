@@ -1,0 +1,215 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AREA_DELAY_MS } from '@/hooks/use-stops-in-area';
+import type { StopSummary } from '@/lib/api';
+import { HomeView } from './home-view';
+import type { MapView } from './stops-map';
+
+const westmoreland: StopSummary = {
+  id: '8220DB000319',
+  code: '319',
+  name: 'Westmoreland Street',
+  lat: 53.34622,
+  lon: -6.25929,
+  isStation: false,
+};
+const astonQuay: StopSummary = {
+  id: '8220DB000325',
+  code: '325',
+  name: 'Aston Quay',
+  lat: 53.3467,
+  lon: -6.2599,
+  isStation: false,
+};
+
+const cityView: MapView = {
+  southWest: [-6.265, 53.344],
+  northEast: [-6.255, 53.35],
+  centre: [-6.26, 53.347],
+  zoom: 16,
+};
+
+// A stand-in for the MapLibre map: buttons that report a view or a picked stop.
+vi.mock('./stops-map', () => ({
+  StopsMap: ({
+    stops,
+    onSelect,
+    onViewChange,
+  }: {
+    stops: StopSummary[];
+    onSelect: (stop: StopSummary) => void;
+    onViewChange: (view: MapView) => void;
+  }) => (
+    <div data-testid="map">
+      <button type="button" onClick={() => onViewChange(cityView)}>
+        Show the city centre
+      </button>
+      <button type="button" onClick={() => onViewChange({ ...cityView, zoom: 11 })}>
+        Zoom out
+      </button>
+      {stops.map((stop) => (
+        <button key={stop.id} type="button" onClick={() => onSelect(stop)}>
+          Map pin {stop.name}
+        </button>
+      ))}
+    </div>
+  ),
+}));
+
+const NOW = new Date('2026-12-21T22:40:00Z');
+
+function respond(url: string) {
+  if (url.includes('/stops?bbox=')) {
+    return Response.json({ stops: [westmoreland, astonQuay], truncated: false });
+  }
+  if (url.includes('/arrivals')) {
+    return Response.json({
+      stop: { ...westmoreland },
+      generatedAt: NOW.toISOString(),
+      realtimeUpdatedAt: NOW.toISOString(),
+      arrivals: [
+        {
+          tripId: 'T1',
+          route: { id: 'E2', shortName: 'E2', longName: null, type: 3 },
+          headsign: 'Harristown',
+          status: 'realtime',
+          scheduledArrival: '2026-12-21T22:49:00Z',
+          expectedArrival: '2026-12-21T22:52:00Z',
+          delaySeconds: 180,
+          minutes: 12,
+        },
+        {
+          tripId: 'T2',
+          route: { id: 'F2', shortName: 'F2', longName: null, type: 3 },
+          headsign: 'Charlestown',
+          status: 'canceled',
+          scheduledArrival: '2026-12-21T22:55:00Z',
+          expectedArrival: '2026-12-21T22:55:00Z',
+          delaySeconds: null,
+          minutes: 15,
+        },
+      ],
+    });
+  }
+  return new Response('{}', { status: 404 });
+}
+
+async function flush(ms = AREA_DELAY_MS) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+describe('HomeView', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+    });
+    vi.setSystemTime(NOW);
+    fetchMock = vi.fn((url: string) => Promise.resolve(respond(url)));
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('lists the stops in the part of the map on screen', async () => {
+    render(<HomeView />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+    await flush();
+
+    expect(String(fetchMock.mock.calls[0][0])).toContain(
+      '/stops?bbox=-6.26500%2C53.34400%2C-6.25500%2C53.35000',
+    );
+    const list = screen.getByRole('heading', { name: 'Stops on the map' }).parentElement!;
+    expect(within(list).getByRole('button', { name: /Westmoreland Street/ })).toHaveTextContent(
+      'Stop 319',
+    );
+    expect(within(list).getByRole('button', { name: /Aston Quay/ })).toBeInTheDocument();
+  });
+
+  it('asks to zoom in instead of loading a whole region', async () => {
+    render(<HomeView />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    await flush();
+
+    expect(screen.getByText('Zoom in on the map to see its stops.')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('previews a stop picked on the map with its next arrivals', async () => {
+    render(<HomeView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+    await flush();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Map pin Westmoreland Street' }));
+    await flush(0);
+
+    expect(screen.getByRole('heading', { name: 'Westmoreland Street' })).toBeInTheDocument();
+    const arrivals = screen.getAllByRole('listitem');
+    // The cancelled trip is left out of the preview.
+    expect(arrivals).toHaveLength(1);
+    expect(arrivals[0]).toHaveTextContent('E2');
+    expect(arrivals[0]).toHaveTextContent('12 min');
+    expect(arrivals[0]).toHaveTextContent('Live');
+    expect(screen.getByRole('link', { name: 'See all arrivals' })).toHaveAttribute(
+      'href',
+      '/stops/8220DB000319',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close stop' }));
+    expect(screen.getByRole('heading', { name: 'Catch your bus' })).toBeInTheDocument();
+  });
+
+  it('links the search field to the search page', () => {
+    render(<HomeView />);
+
+    expect(screen.getByRole('link', { name: 'Find a stop' })).toHaveAttribute('href', '/search');
+  });
+
+  it('explains when location is turned off', async () => {
+    vi.stubGlobal('navigator', {
+      geolocation: {
+        getCurrentPosition: (
+          _success: PositionCallback,
+          failure: (error: Partial<GeolocationPositionError>) => void,
+        ) => failure({ code: 1, PERMISSION_DENIED: 1 }),
+      },
+    });
+    render(<HomeView />);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Nearby' }));
+    });
+
+    expect(screen.getByRole('status')).toHaveTextContent('Location is turned off');
+  });
+
+  it('shows walking times once the user shares their location', async () => {
+    vi.stubGlobal('navigator', {
+      geolocation: {
+        getCurrentPosition: (
+          success: (position: { coords: Partial<GeolocationCoordinates> }) => void,
+        ) => success({ coords: { longitude: -6.2603, latitude: 53.3478 } }),
+      },
+    });
+    render(<HomeView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+    await flush();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Nearby' }));
+    });
+
+    const list = screen.getByRole('heading', { name: 'Near you' }).parentElement!;
+    expect(within(list).getByRole('button', { name: /Westmoreland Street/ })).toHaveTextContent(
+      /Stop 319 · \d+ min walk/,
+    );
+  });
+});

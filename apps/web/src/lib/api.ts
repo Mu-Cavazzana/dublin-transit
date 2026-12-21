@@ -36,6 +36,12 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** Stops inside an area of the map, closest to its centre first. */
+export function stopsInArea(bbox: string, signal?: AbortSignal): Promise<StopList> {
+  const params = new URLSearchParams({ bbox, limit: '300' });
+  return getJson<StopList>(`/stops?${params}`, signal);
+}
+
 /** Stops whose name or number matches the query. */
 export function searchStops(query: string, signal?: AbortSignal): Promise<StopList> {
   const params = new URLSearchParams({ q: query, limit: '10' });
@@ -57,7 +63,7 @@ export interface Arrival {
 }
 
 export interface StopArrivals {
-  stop: { id: string; code: string | null; name: string };
+  stop: { id: string; code: string | null; name: string; lat: number; lon: number };
   generatedAt: string;
   realtimeUpdatedAt: string | null;
   arrivals: Arrival[];

@@ -5,3 +5,4 @@ node_modules
 package-lock.json
 **/.next
 **/next-env.d.ts
+**/public/maplibre-gl-worker.mjs

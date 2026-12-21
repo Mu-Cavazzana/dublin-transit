@@ -5,3 +5,6 @@ next-env.d.ts
 
 # Local overrides such as NEXT_PUBLIC_API_URL
 .env*.local
+
+# Copied from maplibre-gl by scripts/copy-map-worker.mjs
+public/maplibre-gl-worker.mjs

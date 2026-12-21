@@ -33,7 +33,7 @@ export interface Arrival {
 }
 
 export interface StopArrivals {
-  stop: { id: string; code: string | null; name: string };
+  stop: { id: string; code: string | null; name: string; lat: number; lon: number };
   /** When this response was computed. */
   generatedAt: string;
   /** When the realtime feed used here was generated, or null when there is none. */
@@ -101,7 +101,7 @@ export class ArrivalsService {
       }));
 
     return {
-      stop: { id: stop.id, code: stop.code, name: stop.name },
+      stop: { id: stop.id, code: stop.code, name: stop.name, lat: stop.lat, lon: stop.lon },
       generatedAt: toIso(now),
       realtimeUpdatedAt: feedTimestamp === null ? null : toIso(feedTimestamp),
       arrivals,
