@@ -1,4 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { type CachedForecast, LuasForecastService } from '../luas/luas-forecast.service';
+import type { LuasDirection, LuasLine } from '../luas/luas-xml';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeCacheService } from '../realtime/realtime-cache.service';
 import { predictArrival, type ArrivalStatus } from './arrival-prediction';
@@ -19,12 +21,18 @@ export const LOOKBACK_SECONDS = 30 * 60;
 /** Upper bound on scheduled rows read per service day. */
 const MAX_CANDIDATES = 300;
 
+type ArrivalRoute = { id: string; shortName: string | null; longName: string | null; type: number };
+
 export interface Arrival {
-  tripId: string;
-  route: { id: string; shortName: string | null; longName: string | null; type: number };
+  /** Null for a live Luas forecast, which does not name the trip. */
+  tripId: string | null;
+  route: ArrivalRoute;
   headsign: string | null;
+  /** Inbound (towards the city centre) or outbound, for a live Luas forecast; null otherwise. */
+  direction: LuasDirection | null;
   status: ArrivalStatus;
-  scheduledArrival: string;
+  /** Null for a live Luas forecast, which has no timetable behind it. */
+  scheduledArrival: string | null;
   expectedArrival: string;
   /** Seconds late (positive) or early (negative), or null without realtime data. */
   delaySeconds: number | null;
@@ -34,9 +42,14 @@ export interface Arrival {
 
 export interface StopArrivals {
   stop: { id: string; code: string | null; name: string; lat: number; lon: number };
+  /**
+   * Set at a Luas stop. The arrivals then come from the live Luas forecast, or from the
+   * timetable while the Luas API is unavailable, and message is null.
+   */
+  luas: { code: string; line: LuasLine; message: string | null } | null;
   /** When this response was computed. */
   generatedAt: string;
-  /** When the realtime feed used here was generated, or null when there is none. */
+  /** When the realtime feed or Luas forecast used here was generated, or null when there is none. */
   realtimeUpdatedAt: string | null;
   arrivals: Arrival[];
 }
@@ -48,6 +61,7 @@ export class ArrivalsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtime: RealtimeCacheService,
+    private readonly luasForecasts: LuasForecastService,
   ) {}
 
   /** Next arrivals at a stop, or at every platform of a station or a Luas stop. */
@@ -56,19 +70,43 @@ export class ArrivalsService {
     if (!stop) {
       throw new NotFoundException(`Stop "${stopId}" not found`);
     }
-    const [children, luasPlatforms] = await Promise.all([
+    const [children, luasLink] = await Promise.all([
       this.prisma.stop.findMany({ where: { parentStation: stopId }, select: { id: true } }),
-      // A Luas stop has one platform per direction: either one shows both.
-      this.prisma.luasPlatform.findMany({
-        where: { luasStop: { platforms: { some: { stopId } } } },
-        select: { stopId: true },
+      this.prisma.luasPlatform.findUnique({
+        where: { stopId },
+        select: {
+          luasStop: { select: { code: true, line: true, platforms: { select: { stopId: true } } } },
+        },
       }),
     ]);
+    const luasStop = luasLink?.luasStop ?? null;
+    const stopSummary = {
+      id: stop.id,
+      code: stop.code,
+      name: stop.name,
+      lat: stop.lat,
+      lon: stop.lon,
+    };
+
+    if (luasStop) {
+      const forecast = await this.luasForecasts.getForecast(luasStop.code);
+      if (forecast) {
+        return {
+          stop: stopSummary,
+          luas: { code: luasStop.code, line: luasStop.line, message: forecast.message },
+          generatedAt: toIso(now),
+          realtimeUpdatedAt: toIso(forecast.fetchedAt),
+          arrivals: await this.luasArrivals(luasStop.line, forecast, limit, now),
+        };
+      }
+    }
+
+    // A Luas stop has one platform per direction: either one shows both.
     const stopIds = [
       ...new Set([
         stop.id,
         ...children.map((child) => child.id),
-        ...luasPlatforms.map((platform) => platform.stopId),
+        ...(luasStop?.platforms.map((platform) => platform.stopId) ?? []),
       ]),
     ];
 
@@ -103,6 +141,7 @@ export class ArrivalsService {
         tripId: candidate.tripId,
         route: candidate.route,
         headsign: candidate.headsign,
+        direction: null,
         status: prediction.status,
         scheduledArrival: toIso(candidate.scheduledTime),
         expectedArrival: toIso(prediction.expectedTime),
@@ -111,11 +150,48 @@ export class ArrivalsService {
       }));
 
     return {
-      stop: { id: stop.id, code: stop.code, name: stop.name, lat: stop.lat, lon: stop.lon },
+      stop: stopSummary,
+      luas: luasStop && { code: luasStop.code, line: luasStop.line, message: null },
       generatedAt: toIso(now),
       realtimeUpdatedAt: feedTimestamp === null ? null : toIso(feedTimestamp),
       arrivals,
     };
+  }
+
+  /** Trams from a live Luas forecast, soonest first. Minutes count from when it was fetched. */
+  private async luasArrivals(
+    line: LuasLine,
+    forecast: CachedForecast,
+    limit: number,
+    now: number,
+  ): Promise<Arrival[]> {
+    const route = await this.luasRoute(line);
+    return forecast.trams
+      .map((tram) => ({ tram, expectedTime: forecast.fetchedAt + tram.dueMinutes * 60 }))
+      .sort((a, b) => a.expectedTime - b.expectedTime)
+      .slice(0, limit)
+      .map(({ tram, expectedTime }) => ({
+        tripId: null,
+        route,
+        headsign: tram.destination,
+        direction: tram.direction,
+        status: 'realtime',
+        scheduledArrival: null,
+        expectedArrival: toIso(expectedTime),
+        delaySeconds: null,
+        minutes: Math.max(0, Math.floor((expectedTime - now) / 60)),
+      }));
+  }
+
+  /** The GTFS route of a Luas line ("Green" or "Red"), so trams look like the timetable's. */
+  private async luasRoute(line: LuasLine): Promise<ArrivalRoute> {
+    const route = await this.prisma.route.findFirst({
+      where: { type: 0, shortName: { equals: line, mode: 'insensitive' } },
+      orderBy: { id: 'asc' },
+      select: { id: true, shortName: true, longName: true, type: true },
+    });
+    const name = line === 'red' ? 'Red' : 'Green';
+    return route ?? { id: `LUAS_${name.toUpperCase()}`, shortName: name, longName: null, type: 0 };
   }
 
   /** Scheduled stops on one service day that fall inside the time window around now. */

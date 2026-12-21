@@ -48,6 +48,10 @@ export function describeStatus(arrival: Arrival): { label: string; tone: StatusT
     case 'scheduled':
       return { label: 'Scheduled', tone: 'scheduled' };
     case 'realtime': {
+      // A live Luas forecast gives the time of arrival, not a delay.
+      if (arrival.delaySeconds === null) {
+        return { label: 'Live', tone: 'live' };
+      }
       const minutes = Math.round((arrival.delaySeconds ?? 0) / 60);
       if (minutes === 0) {
         return { label: 'Live · on time', tone: 'live' };

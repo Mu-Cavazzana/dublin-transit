@@ -1,7 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.validation';
-import { type LuasStopData, parseLuasStops } from './luas-xml';
+import {
+  type LuasForecast,
+  type LuasStopData,
+  parseLuasForecast,
+  parseLuasStops,
+} from './luas-xml';
 
 /** Gives up on a request that hangs. */
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -21,6 +26,11 @@ export class LuasClient {
   /** Every Luas stop, with the code the API takes for forecasts. */
   async fetchStops(): Promise<LuasStopData[]> {
     return parseLuasStops(await this.get({ action: 'stops' }));
+  }
+
+  /** The next trams at a stop, by its code (e.g. RAN). */
+  async fetchForecast(code: string): Promise<LuasForecast> {
+    return parseLuasForecast(await this.get({ action: 'forecast', stop: code }));
   }
 
   private async get(params: Record<string, string>): Promise<string> {

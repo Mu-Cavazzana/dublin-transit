@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { use } from 'react';
 import { useNow } from '@/hooks/use-now';
 import { useStopArrivals } from '@/hooks/use-stop-arrivals';
-import type { Arrival, StopArrivals } from '@/lib/api';
+import { type Arrival, arrivalKey, type StopArrivals } from '@/lib/api';
 import {
   CLOCK_SECONDS,
   describeStatus,
@@ -146,7 +146,7 @@ function ArrivalsBoard({
           <ul className="-mt-1.5 flex flex-col">
             {rest.map((arrival) => (
               <ArrivalRow
-                key={`${arrival.tripId}-${arrival.scheduledArrival}`}
+                key={arrivalKey(arrival)}
                 arrival={arrival}
                 seconds={secondsUntil(arrival)}
               />
@@ -211,7 +211,9 @@ function ArrivalRow({ arrival, seconds }: { arrival: Arrival; seconds: number })
         {gone ? (
           <>
             <span className="font-display text-lg leading-tight font-bold">–</span>
-            <span className="text-xs text-muted">{formatClock(arrival.scheduledArrival)}</span>
+            <span className="text-xs text-muted">
+              {formatClock(arrival.scheduledArrival ?? arrival.expectedArrival)}
+            </span>
           </>
         ) : (
           <>

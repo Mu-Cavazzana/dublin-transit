@@ -66,6 +66,7 @@ function respond(url: string) {
   if (url.includes('/arrivals')) {
     return Response.json({
       stop: { ...westmoreland },
+      luas: null,
       generatedAt: NOW.toISOString(),
       realtimeUpdatedAt: NOW.toISOString(),
       arrivals: [
@@ -73,6 +74,7 @@ function respond(url: string) {
           tripId: 'T1',
           route: { id: 'E2', shortName: 'E2', longName: null, type: 3 },
           headsign: 'Harristown',
+          direction: null,
           status: 'realtime',
           scheduledArrival: '2026-12-21T22:49:00Z',
           expectedArrival: '2026-12-21T22:52:00Z',
@@ -83,6 +85,7 @@ function respond(url: string) {
           tripId: 'T2',
           route: { id: 'F2', shortName: 'F2', longName: null, type: 3 },
           headsign: 'Charlestown',
+          direction: null,
           status: 'canceled',
           scheduledArrival: '2026-12-21T22:55:00Z',
           expectedArrival: '2026-12-21T22:55:00Z',

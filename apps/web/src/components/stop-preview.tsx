@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useNow } from '@/hooks/use-now';
 import { useStopArrivals } from '@/hooks/use-stop-arrivals';
-import type { StopSummary } from '@/lib/api';
+import { arrivalKey, type StopSummary } from '@/lib/api';
 import { formatWhen } from '@/lib/format';
 import { CloseIcon } from './icons';
 import { SaveButton } from './save-button';
@@ -81,7 +81,7 @@ export function StopPreview({
                   const live = arrival.status === 'realtime';
                   return (
                     <li
-                      key={`${arrival.tripId}-${arrival.scheduledArrival}`}
+                      key={arrivalKey(arrival)}
                       className="flex flex-1 flex-col gap-1.5 rounded-xl bg-surface px-3 py-2.5"
                     >
                       <span className="self-start">
