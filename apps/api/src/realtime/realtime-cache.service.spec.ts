@@ -7,10 +7,10 @@ import {
   TRIP_UPDATES_KEY,
 } from './realtime-cache.service';
 
-const tripUpdate = (tripId: string): RealtimeTripUpdate => ({
+const tripUpdate = (tripId: string, startDate: string | null = '20261217'): RealtimeTripUpdate => ({
   tripId,
   routeId: 'R1',
-  startDate: '20261217',
+  startDate,
   scheduleRelationship: 'SCHEDULED',
   delay: null,
   timestamp: null,
@@ -64,9 +64,25 @@ describe('RealtimeCacheService', () => {
 
       expect(commands).toEqual([
         ['del', TRIP_UPDATES_KEY],
-        ['hset', TRIP_UPDATES_KEY, { T1: JSON.stringify(tripUpdate('T1')) }],
+        ['hset', TRIP_UPDATES_KEY, { 'T1|20261217': JSON.stringify(tripUpdate('T1')) }],
         ['expire', TRIP_UPDATES_KEY, CACHE_TTL_SECONDS],
         ['set', FEED_TIMESTAMP_KEY, now, 'EX', CACHE_TTL_SECONDS],
+      ]);
+    });
+
+    it('keeps the updates of a trip that runs on two service days apart', async () => {
+      const { service, commands } = createRedis();
+      const updates = [tripUpdate('T1', '20261216'), tripUpdate('T1', '20261217')];
+
+      await service.saveFeed({ timestamp: now, tripUpdates: updates });
+
+      expect(commands[1]).toEqual([
+        'hset',
+        TRIP_UPDATES_KEY,
+        {
+          'T1|20261216': JSON.stringify(updates[0]),
+          'T1|20261217': JSON.stringify(updates[1]),
+        },
       ]);
     });
 
@@ -132,21 +148,48 @@ describe('RealtimeCacheService', () => {
   });
 
   describe('getTripUpdates', () => {
-    it('returns only the trips that have an update', async () => {
+    const T1 = { tripId: 'T1', serviceDate: '20261217' };
+    const T2 = { tripId: 'T2', serviceDate: '20261217' };
+    /** Answers from a hash with these updates. */
+    const store = (...updates: RealtimeTripUpdate[]) => {
       const { service, redis } = createRedis();
-      redis.hmget.mockResolvedValue([JSON.stringify(tripUpdate('T1')), null]);
+      const hash = new Map(
+        updates.map((update) => [
+          `${update.tripId}|${update.startDate ?? ''}`,
+          JSON.stringify(update),
+        ]),
+      );
+      redis.hmget.mockImplementation((_key: string, ...fields: string[]) =>
+        Promise.resolve(fields.map((field) => hash.get(field) ?? null)),
+      );
+      return service;
+    };
 
-      const updates = await service.getTripUpdates(['T1', 'T2']);
+    it('returns the update of each run, or null when it has none', async () => {
+      const service = store(tripUpdate('T1'));
 
-      expect(redis.hmget).toHaveBeenCalledWith(TRIP_UPDATES_KEY, 'T1', 'T2');
-      expect([...updates.keys()]).toEqual(['T1']);
-      expect(updates.get('T1')).toEqual(tripUpdate('T1'));
+      expect(await service.getTripUpdates([T1, T2])).toEqual([tripUpdate('T1'), null]);
+    });
+
+    it('does not give a run the update of another service day', async () => {
+      const service = store(tripUpdate('T1', '20261216'));
+
+      expect(await service.getTripUpdates([T1])).toEqual([null]);
+    });
+
+    it('uses an update that names no service day, unless there is one for the day', async () => {
+      const undated = tripUpdate('T1', null);
+
+      expect(await store(undated).getTripUpdates([T1])).toEqual([undated]);
+      expect(await store(undated, tripUpdate('T1')).getTripUpdates([T1])).toEqual([
+        tripUpdate('T1'),
+      ]);
     });
 
     it('skips Redis when no trips are asked for', async () => {
       const { service, redis } = createRedis();
 
-      expect((await service.getTripUpdates([])).size).toBe(0);
+      expect(await service.getTripUpdates([])).toEqual([]);
       expect(redis.hmget).not.toHaveBeenCalled();
     });
   });

@@ -1,3 +1,4 @@
+import type { StopArrivals } from '@dublin-transit/contract';
 import {
   BadRequestException,
   Controller,
@@ -8,7 +9,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { TextPipe } from '../common/text.pipe';
-import { ArrivalsService, type StopArrivals } from './arrivals.service';
+import { ArrivalsService } from './arrivals.service';
 
 export const DEFAULT_LIMIT = 10;
 export const MAX_LIMIT = 50;

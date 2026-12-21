@@ -58,7 +58,7 @@ export function StopSearch({ mapLink }: { mapLink?: React.ReactNode }) {
   return (
     <div className="flex flex-col">
       <div className="px-4 pt-3 pb-3 shadow-[0_1px_0_var(--color-line)]">
-        <label className="flex h-13 items-center gap-2.5 rounded-xl border-2 border-ink bg-surface pr-1.5 pl-4">
+        <label className="flex h-13 items-center gap-2.5 rounded-xl border-2 border-transparent bg-surface pr-1.5 focus-within:border-ink pl-4">
           <span aria-hidden="true" className="size-2 shrink-0 rounded-[2px] bg-ink" />
           <span className="sr-only">Search stops</span>
           <input

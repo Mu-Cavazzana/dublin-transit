@@ -2,8 +2,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LuasClient } from './luas.client';
+import { lineOf } from './luas-line';
 import { matchPlatforms, type TramPlatform } from './luas-platform-matcher';
-import type { LuasLine, LuasStopData } from './luas-xml';
+import type { LuasStopData } from './luas-xml';
 
 export interface LinkResult {
   stops: number;
@@ -17,14 +18,6 @@ const MAX_LOGGED = 10;
 
 /** A new list needs at least this share of the stored stops of each line. */
 const MIN_STOPS_SHARE = 0.8;
-
-/** Reads the line from a GTFS route name such as "Green" or "Red". */
-function lineOfRoute(name: string | null): LuasLine | null {
-  const lower = (name ?? '').toLowerCase();
-  if (lower.includes('red')) return 'red';
-  if (lower.includes('green')) return 'green';
-  return null;
-}
 
 /**
  * Rejects a list that lost many of the stops of a line, or all of them: it is incomplete, since
@@ -142,7 +135,7 @@ export class LuasStopsService {
       ORDER BY s.stop_id`;
 
     return rows.map(({ routes, ...row }) => {
-      const lines = new Set(routes.map(lineOfRoute));
+      const lines = new Set(routes.map(lineOf));
       const [line] = lines;
       return { ...row, line: lines.size === 1 ? line : null };
     });

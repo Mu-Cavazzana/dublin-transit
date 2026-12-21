@@ -1,8 +1,7 @@
+import type { LuasDirection, LuasLine } from '@dublin-transit/contract';
 import { XMLParser } from 'fast-xml-parser';
 import { z } from 'zod';
-
-export type LuasLine = 'red' | 'green';
-export type LuasDirection = 'inbound' | 'outbound';
+import { lineOf } from './luas-line';
 
 /** A Luas stop as the forecasting API lists it. */
 export interface LuasStopData {
@@ -97,14 +96,6 @@ const forecastSchema = z.object({
   }),
 });
 
-/** Reads the line from names such as "Luas Red Line". */
-function lineFromName(name: string): LuasLine {
-  const lower = name.toLowerCase();
-  if (lower.includes('red')) return 'red';
-  if (lower.includes('green')) return 'green';
-  throw new LuasParseError(`Unknown Luas line "${name}"`);
-}
-
 /** Parses XML and checks it against a schema. */
 function parseWith<T>(schema: z.ZodType<T>, xml: string, what: string): T {
   let document: unknown;
@@ -126,7 +117,10 @@ function parseWith<T>(schema: z.ZodType<T>, xml: string, what: string): T {
 /** Parses the answer to `get.ashx?action=stops`: every stop, grouped by line. */
 export function parseLuasStops(xml: string): LuasStopData[] {
   return parseWith(stopsSchema, xml, 'stop list').stops.line.flatMap((line) => {
-    const lineName = lineFromName(line.name);
+    const lineName = lineOf(line.name);
+    if (!lineName) {
+      throw new LuasParseError(`Unknown Luas line "${line.name}"`);
+    }
     return line.stop.map((stop): LuasStopData => ({
       code: stop.abrev.toUpperCase(),
       name: stop.text,

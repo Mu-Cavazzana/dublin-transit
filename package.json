@@ -5,7 +5,8 @@
   "description": "Real-time dashboard for Dublin Bus and Luas arrivals",
   "license": "MIT",
   "workspaces": [
-    "apps/*"
+    "apps/*",
+    "packages/*"
   ],
   "engines": {
     "node": ">=24"

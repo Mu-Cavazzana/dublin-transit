@@ -1,3 +1,4 @@
+import type { StopList } from '@dublin-transit/contract';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -5,7 +6,6 @@ import type { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { PrismaService } from '../src/prisma/prisma.service';
-import type { StopList } from '../src/stops/stops.service';
 
 // A box in the Atlantic, far from any real stop, so imported data cannot interfere.
 const BOX = '-20.1,50.0,-19.9,50.2';
@@ -41,6 +41,7 @@ describe('GET /stops (e2e)', () => {
         },
         {
           id: 'E2E_STOPS_PLATFORM',
+          code: '990004',
           name: 'Zzqx Station platform 1',
           lat: 50.05,
           lon: -19.95,
@@ -99,6 +100,12 @@ describe('GET /stops (e2e)', () => {
 
     expect(ids(response.body)).toEqual(['E2E_STOPS_STATION']);
     expect((response.body as StopList).stops[0].isStation).toBe(true);
+  });
+
+  it('finds a station by the number of one of its platforms', async () => {
+    const response = await request(app.getHttpServer()).get('/stops?q=990004').expect(200);
+
+    expect(ids(response.body)).toEqual(['E2E_STOPS_STATION']);
   });
 
   it('treats LIKE wildcards as plain text', async () => {

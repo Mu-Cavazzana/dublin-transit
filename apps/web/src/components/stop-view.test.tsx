@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REFRESH_MS } from '@/hooks/use-stop-arrivals';
@@ -39,6 +39,7 @@ const board = (arrivals: Arrival[]): StopArrivals => ({
     name: 'Westmoreland Street',
     lat: 53.34622,
     lon: -6.25929,
+    isStation: false,
   },
   luas: null,
   generatedAt: NOW.toISOString(),
@@ -147,7 +148,14 @@ describe('StopView', () => {
     ) =>
       Response.json({
         ...board(arrivals),
-        stop: { id: '8220GA00074', code: '998027', name: 'Ranelagh', lat: 53.326, lon: -6.256 },
+        stop: {
+          id: '8220GA00074',
+          code: '998027',
+          name: 'Ranelagh',
+          lat: 53.326,
+          lon: -6.256,
+          isStation: true,
+        },
         luas: { code: 'RAN', line: 'green', source, message },
       });
 
@@ -226,6 +234,29 @@ describe('StopView', () => {
       expect(screen.getByRole('heading', { name: 'Next arrivals' })).toBeInTheDocument();
       expect(screen.getAllByRole('listitem')).toHaveLength(2);
     });
+  });
+
+  it('names the stop in the title of the page', async () => {
+    document.title = 'Stop · Dublin Transit';
+    fetchMock.mockResolvedValue(Response.json(board(arrivals)));
+    await renderStop();
+    expect(document.title).toBe('Westmoreland Street · Dublin Transit');
+
+    // The next page may have the same title in the code, so it needs the original one back.
+    cleanup();
+    expect(document.title).toBe('Stop · Dublin Transit');
+  });
+
+  it.each([
+    [{ code: '4495', isStation: true }, 'Station'],
+    [{ code: null, isStation: false }, 'Stop'],
+  ])('tells a station from a stop without a number (%j)', async (kind, label) => {
+    const data = board(arrivals);
+    fetchMock.mockResolvedValue(Response.json({ ...data, stop: { ...data.stop, ...kind } }));
+    await renderStop();
+
+    const heading = screen.getByRole('heading', { name: 'Westmoreland Street' });
+    expect(heading.nextElementSibling).toHaveTextContent(new RegExp(`^${label}$`));
   });
 
   it('counts down every second', async () => {

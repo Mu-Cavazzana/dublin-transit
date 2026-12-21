@@ -1,10 +1,11 @@
+import type { Arrival, ArrivalRoute, LuasLine, StopArrivals } from '@dublin-transit/contract';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { type CachedForecast, LuasForecastService } from '../luas/luas-forecast.service';
-import type { LuasDirection, LuasLine } from '../luas/luas-xml';
+import { lineOf } from '../luas/luas-line';
 import { PrismaService } from '../prisma/prisma.service';
 import type { RealtimeTripUpdate } from '../realtime/gtfs-realtime-decoder';
-import { RealtimeCacheService } from '../realtime/realtime-cache.service';
-import { predictArrival, type ArrivalStatus } from './arrival-prediction';
+import { RealtimeCacheService, type TripRun } from '../realtime/realtime-cache.service';
+import { predictArrival } from './arrival-prediction';
 import {
   addDays,
   localDateAt,
@@ -24,43 +25,6 @@ export const LOOKBACK_SECONDS = 2 * 3600;
  * leaves room for a very busy stop: one bus every 15 seconds.
  */
 const MAX_CANDIDATES = 1000;
-
-type ArrivalRoute = { id: string; shortName: string | null; longName: string | null; type: number };
-
-export interface Arrival {
-  /** Null for a live Luas forecast, which does not name the trip. */
-  tripId: string | null;
-  route: ArrivalRoute;
-  headsign: string | null;
-  /** Inbound (towards the city centre) or outbound, for a live Luas forecast; null otherwise. */
-  direction: LuasDirection | null;
-  status: ArrivalStatus;
-  /** Null for a live Luas forecast, which has no timetable behind it. */
-  scheduledArrival: string | null;
-  expectedArrival: string;
-  /** Seconds late (positive) or early (negative), or null without realtime data. */
-  delaySeconds: number | null;
-  /** Whole minutes from now until the expected arrival. */
-  minutes: number;
-}
-
-export interface StopArrivals {
-  stop: { id: string; code: string | null; name: string; lat: number; lon: number };
-  /** Set at a Luas stop. */
-  luas: {
-    code: string;
-    line: LuasLine;
-    /** Where the arrivals come from: the timetable while the live forecast is unavailable. */
-    source: 'forecast' | 'timetable';
-    /** The line's service message, or null when the forecast has none or is unavailable. */
-    message: string | null;
-  } | null;
-  /** When this response was computed. */
-  generatedAt: string;
-  /** When the realtime feed or Luas forecast used here was generated, or null when there is none. */
-  realtimeUpdatedAt: string | null;
-  arrivals: Arrival[];
-}
 
 const toIso = (epochSeconds: number) => new Date(epochSeconds * 1000).toISOString();
 
@@ -107,6 +71,7 @@ export class ArrivalsService {
       name: stop.name,
       lat: stop.lat,
       lon: stop.lon,
+      isStation: stop.locationType === 1 || luasStop !== null,
     };
 
     if (luasStop) {
@@ -142,21 +107,13 @@ export class ArrivalsService {
       )
     ).flat();
 
-    const { tripUpdates, feedTimestamp } = await this.realtimeOf([
-      ...new Set(candidates.map((candidate) => candidate.tripId)),
-    ]);
+    const { tripUpdates, feedTimestamp } = await this.realtimeOf(candidates);
 
     const arrivals = candidates
-      .map((candidate) => {
-        const update = tripUpdates.get(candidate.tripId);
-        // An update for another day's run of the same trip does not apply.
-        const matchingUpdate =
-          update && (update.startDate === null || update.startDate === candidate.serviceDate)
-            ? update
-            : undefined;
-        const prediction = predictArrival(candidate, matchingUpdate);
-        return { candidate, prediction };
-      })
+      .map((candidate, index) => ({
+        candidate,
+        prediction: predictArrival(candidate, tripUpdates[index] ?? undefined),
+      }))
       .filter(({ prediction }) => prediction.expectedTime >= now)
       .sort((a, b) => a.prediction.expectedTime - b.prediction.expectedTime)
       .slice(0, limit)
@@ -186,20 +143,20 @@ export class ArrivalsService {
     };
   }
 
-  /** Realtime data for the trips. While Redis fails there is none, and the timetable applies. */
-  private async realtimeOf(tripIds: string[]): Promise<{
-    tripUpdates: Map<string, RealtimeTripUpdate>;
+  /** Realtime data for the runs. While Redis fails there is none, and the timetable applies. */
+  private async realtimeOf(runs: TripRun[]): Promise<{
+    tripUpdates: (RealtimeTripUpdate | null)[];
     feedTimestamp: number | null;
   }> {
     try {
       const [tripUpdates, feedTimestamp] = await Promise.all([
-        this.realtime.getTripUpdates(tripIds),
+        this.realtime.getTripUpdates(runs),
         this.realtime.getFeedTimestamp(),
       ]);
       return { tripUpdates, feedTimestamp };
     } catch (error) {
       this.logger.warn(`No realtime data, using the timetable: ${(error as Error).message}`);
-      return { tripUpdates: new Map(), feedTimestamp: null };
+      return { tripUpdates: [], feedTimestamp: null };
     }
   }
 
@@ -230,11 +187,12 @@ export class ArrivalsService {
 
   /** The GTFS route of a Luas line ("Green" or "Red"), so trams look like the timetable's. */
   private async luasRoute(line: LuasLine): Promise<ArrivalRoute> {
-    const route = await this.prisma.route.findFirst({
-      where: { type: 0, shortName: { equals: line, mode: 'insensitive' } },
+    const trams = await this.prisma.route.findMany({
+      where: { type: 0 },
       orderBy: { id: 'asc' },
       select: { id: true, shortName: true, longName: true, type: true },
     });
+    const route = trams.find(({ shortName }) => lineOf(shortName) === line);
     const name = line === 'red' ? 'Red' : 'Green';
     return route ?? { id: `LUAS_${name.toUpperCase()}`, shortName: name, longName: null, type: 0 };
   }

@@ -1,8 +1,8 @@
-import { resolve } from 'node:path';
 import { config } from 'dotenv';
+import { ENV_FILE } from '../src/config/env-file';
 
 // The same .env file the API reads. Variables already set in the environment win, as in CI.
-config({ path: resolve(__dirname, '../../../.env'), quiet: true });
+config({ path: ENV_FILE, quiet: true });
 
 /** The end-to-end tests may only touch a database whose name ends with this. */
 const TEST_SUFFIX = '_test';

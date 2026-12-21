@@ -178,6 +178,44 @@ describe('HomeView', () => {
     expect(screen.getByRole('heading', { name: 'Catch your bus' })).toBeInTheDocument();
   });
 
+  describe('for keyboards and screen readers', () => {
+    const row = () => {
+      const list = screen.getByRole('heading', { name: 'Stops on the map' }).parentElement!;
+      return within(list).getByRole('button', { name: /Aston Quay/ });
+    };
+
+    beforeEach(async () => {
+      render(<HomeView />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+      await flush();
+    });
+
+    it('moves the focus to the stop that opens, and back to its row', async () => {
+      row().focus();
+      fireEvent.click(row());
+      await flush(0);
+      expect(screen.getByRole('heading', { name: 'Aston Quay' })).toHaveFocus();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Close stop' }));
+      expect(row()).toHaveFocus();
+    });
+
+    it('moves the focus to the top when the stop is not in the list any more', async () => {
+      fireEvent.click(row());
+      await flush(0);
+      fetchMock.mockResolvedValue(Response.json({ stops: [westmoreland], truncated: false }));
+      fireEvent.click(screen.getByRole('button', { name: 'Move the map' }));
+      await flush();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Close stop' }));
+      expect(screen.getByRole('heading', { name: 'Catch your bus' })).toHaveFocus();
+    });
+
+    it('leaves the focus alone when the page opens', () => {
+      expect(screen.getByRole('heading', { name: 'Catch your bus' })).not.toHaveFocus();
+    });
+  });
+
   it('lists saved stops with their next bus', async () => {
     saveFavourite(westmoreland);
     render(<HomeView />);
@@ -258,6 +296,20 @@ describe('HomeView', () => {
       expect(screen.getByText(/Could not load the stops/)).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Stop 319/ })).not.toBeInTheDocument();
     });
+  });
+
+  it('says that a saved stop is a station once its arrivals load', async () => {
+    saveFavourite({ ...westmoreland, code: '4495' });
+    fetchMock.mockImplementation(async (url: string) => {
+      const data = await respond(url).json();
+      return Response.json({ ...data, stop: { ...data.stop, code: '4495', isStation: true } });
+    });
+    render(<HomeView />);
+    await flush(0);
+
+    expect(screen.getByRole('link', { name: /Westmoreland Street/ })).toHaveTextContent(
+      'Station · E2 Harristown',
+    );
   });
 
   it('says when a saved stop is not in the timetable', async () => {

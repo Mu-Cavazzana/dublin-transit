@@ -3,7 +3,14 @@ import type Redis from 'ioredis';
 import { REDIS_CLIENT } from '../redis/redis.constants';
 import type { RealtimeFeed, RealtimeTripUpdate } from './gtfs-realtime-decoder';
 
-/** Hash of trip_id -> trip update (JSON). */
+/** One run of a trip: the same trip can run on several service days. */
+export interface TripRun {
+  tripId: string;
+  /** Service day, as YYYYMMDD. */
+  serviceDate: string;
+}
+
+/** Hash of trip and service day -> trip update (JSON). */
 export const TRIP_UPDATES_KEY = 'gtfsr:trip-updates';
 /** When the cached feed was generated, in seconds since the Unix epoch. */
 export const FEED_TIMESTAMP_KEY = 'gtfsr:feed-timestamp';
@@ -12,6 +19,9 @@ export const FEED_TIMESTAMP_KEY = 'gtfsr:feed-timestamp';
  * feed was generated, so it covers both a worker that stops and a feed that is no longer updated.
  */
 export const CACHE_TTL_SECONDS = 5 * 60;
+
+/** The field of a run in the hash. The service day is empty when the update does not name it. */
+const runField = (tripId: string, serviceDate: string | null) => `${tripId}|${serviceDate ?? ''}`;
 
 /** Stores the latest GTFS-Realtime trip updates in Redis. */
 @Injectable()
@@ -32,7 +42,10 @@ export class RealtimeCacheService {
     const transaction = this.redis.multi().del(TRIP_UPDATES_KEY);
     if (feed.tripUpdates.length > 0) {
       const fields = Object.fromEntries(
-        feed.tripUpdates.map((update) => [update.tripId, JSON.stringify(update)]),
+        feed.tripUpdates.map((update) => [
+          runField(update.tripId, update.startDate),
+          JSON.stringify(update),
+        ]),
       );
       transaction.hset(TRIP_UPDATES_KEY, fields).expire(TRIP_UPDATES_KEY, ttl);
     }
@@ -46,19 +59,23 @@ export class RealtimeCacheService {
     return true;
   }
 
-  /** Returns the cached updates for the given trips. Trips without an update are left out. */
-  async getTripUpdates(tripIds: string[]): Promise<Map<string, RealtimeTripUpdate>> {
-    const updates = new Map<string, RealtimeTripUpdate>();
-    if (tripIds.length === 0) {
-      return updates;
+  /**
+   * The cached update of each run, in the same order, or null when it has none. An update that
+   * does not name its service day applies to any of them.
+   */
+  async getTripUpdates(runs: TripRun[]): Promise<(RealtimeTripUpdate | null)[]> {
+    if (runs.length === 0) {
+      return [];
     }
-    const values = await this.redis.hmget(TRIP_UPDATES_KEY, ...tripIds);
-    values.forEach((value, index) => {
-      if (value !== null) {
-        updates.set(tripIds[index], JSON.parse(value) as RealtimeTripUpdate);
-      }
+    const values = await this.redis.hmget(
+      TRIP_UPDATES_KEY,
+      ...runs.map((run) => runField(run.tripId, run.serviceDate)),
+      ...runs.map((run) => runField(run.tripId, null)),
+    );
+    return runs.map((_run, index) => {
+      const value = values[index] ?? values[runs.length + index];
+      return value === null ? null : (JSON.parse(value) as RealtimeTripUpdate);
     });
-    return updates;
   }
 
   /** When the cached feed was generated, or null when there is no fresh feed. */

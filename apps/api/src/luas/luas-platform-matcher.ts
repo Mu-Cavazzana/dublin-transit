@@ -1,4 +1,5 @@
-import type { LuasLine, LuasStopData } from './luas-xml';
+import type { LuasLine } from '@dublin-transit/contract';
+import type { LuasStopData } from './luas-xml';
 
 /** A GTFS stop served by a Luas route. */
 export interface TramPlatform {

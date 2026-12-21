@@ -2,7 +2,7 @@ import { Logger, NotFoundException } from '@nestjs/common';
 import type { CachedForecast, LuasForecastService } from '../luas/luas-forecast.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RealtimeTripUpdate } from '../realtime/gtfs-realtime-decoder';
-import type { RealtimeCacheService } from '../realtime/realtime-cache.service';
+import type { RealtimeCacheService, TripRun } from '../realtime/realtime-cache.service';
 import { ArrivalsService } from './arrivals.service';
 
 interface FakeStopTime {
@@ -37,7 +37,7 @@ function createPrisma(timetable: FakeTimetable) {
       findUnique: jest.fn(({ where }: { where: { id: string } }) =>
         Promise.resolve(
           where.id === 'S1'
-            ? { id: 'S1', code: '1234', name: 'Main St', lat: 53.35, lon: -6.26 }
+            ? { id: 'S1', code: '1234', name: 'Main St', lat: 53.35, lon: -6.26, locationType: 0 }
             : null,
         ),
       ),
@@ -47,12 +47,10 @@ function createPrisma(timetable: FakeTimetable) {
       findUnique: jest.fn().mockResolvedValue(null),
     },
     route: {
-      findFirst: jest.fn().mockResolvedValue({
-        id: '10000_GREEN_g_a',
-        shortName: 'Green',
-        longName: 'Parnell - Brides Glen',
-        type: 0,
-      }),
+      findMany: jest.fn().mockResolvedValue([
+        { id: '10000_RED_g_a', shortName: 'Red', longName: 'Tallaght - The Point', type: 0 },
+        { id: '10000_GREEN_g_a', shortName: 'Green', longName: 'Parnell - Brides Glen', type: 0 },
+      ]),
     },
     calendar: {
       findMany: jest.fn(({ where }: { where: Record<string, unknown> }) =>
@@ -111,12 +109,14 @@ const tripUpdate = (tripId: string, update: Partial<RealtimeTripUpdate>): Realti
 function createService(timetable: FakeTimetable, updates: RealtimeTripUpdate[] = []) {
   const prisma = createPrisma(timetable);
   const realtime = {
-    getTripUpdates: jest.fn((tripIds: string[]) =>
+    getTripUpdates: jest.fn((runs: TripRun[]) =>
       Promise.resolve(
-        new Map(
-          updates
-            .filter((update) => tripIds.includes(update.tripId))
-            .map((update) => [update.tripId, update]),
+        runs.map(
+          ({ tripId, serviceDate }) =>
+            updates.find(
+              (update) =>
+                update.tripId === tripId && [null, serviceDate].includes(update.startDate),
+            ) ?? null,
         ),
       ),
     ),
@@ -167,6 +167,7 @@ describe('ArrivalsService', () => {
       name: 'Main St',
       lat: 53.35,
       lon: -6.26,
+      isStation: false,
     });
     expect(result.generatedAt).toBe('2026-12-17T10:00:00.000Z');
     expect(result.realtimeUpdatedAt).toBe('2026-12-17T09:59:30.000Z');
@@ -337,6 +338,7 @@ describe('ArrivalsService', () => {
       const result = await service.getArrivals('S1', 10, now);
 
       expect(luasForecasts.getForecast).toHaveBeenCalledWith('RAN');
+      expect(result.stop.isStation).toBe(true);
       expect(result.luas).toEqual({
         code: 'RAN',
         line: 'green',
@@ -383,10 +385,23 @@ describe('ArrivalsService', () => {
       ]);
     });
 
+    it('finds the route of the line when the timetable gives it a longer name', async () => {
+      const { service, prisma, luasForecasts } = createService(weekdayTimetable([]));
+      prisma.luasPlatform.findUnique.mockResolvedValue(luasLink);
+      prisma.route.findMany.mockResolvedValue([
+        { id: 'G', shortName: 'Luas Green Line', longName: null, type: 0 },
+      ]);
+      luasForecasts.getForecast.mockResolvedValue(forecast);
+
+      const result = await service.getArrivals('S1', 10, now);
+
+      expect(result.arrivals[0].route.id).toBe('G');
+    });
+
     it('names the line itself when the timetable has no route for it', async () => {
       const { service, prisma, luasForecasts } = createService(weekdayTimetable([]));
       prisma.luasPlatform.findUnique.mockResolvedValue(luasLink);
-      prisma.route.findFirst.mockResolvedValue(null);
+      prisma.route.findMany.mockResolvedValue([]);
       luasForecasts.getForecast.mockResolvedValue(forecast);
 
       const result = await service.getArrivals('S1', 10, now);

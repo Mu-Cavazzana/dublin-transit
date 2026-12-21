@@ -1,3 +1,4 @@
+import type { StopList } from '@dublin-transit/contract';
 import { BadRequestException, Controller, Get, ParseIntPipe, Query } from '@nestjs/common';
 import { TextPipe } from '../common/text.pipe';
 import {
@@ -9,7 +10,7 @@ import {
   SEARCH_DEFAULT_LIMIT,
   SEARCH_MAX_LIMIT,
 } from './stops-query';
-import { StopsService, type StopList } from './stops.service';
+import { StopsService } from './stops.service';
 
 @Controller('stops')
 export class StopsController {
