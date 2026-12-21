@@ -38,8 +38,14 @@ export function formatClock(iso: string): string {
 
 export type StatusTone = 'live' | 'scheduled' | 'problem';
 
-/** What a rider needs to know about an arrival, in a few words. */
-export function describeStatus(arrival: Arrival): { label: string; tone: StatusTone } {
+/**
+ * What a rider needs to know about an arrival, in a few words. `stale` means that the last
+ * refresh failed, so a prediction is only the last one known.
+ */
+export function describeStatus(
+  arrival: Arrival,
+  stale = false,
+): { label: string; tone: StatusTone } {
   switch (arrival.status) {
     case 'canceled':
       return { label: 'Cancelled', tone: 'problem' };
@@ -48,19 +54,18 @@ export function describeStatus(arrival: Arrival): { label: string; tone: StatusT
     case 'scheduled':
       return { label: 'Scheduled', tone: 'scheduled' };
     case 'realtime': {
+      const source = stale ? 'Last known' : 'Live';
+      const tone = stale ? 'scheduled' : 'live';
       // A live Luas forecast gives the time of arrival, not a delay.
       if (arrival.delaySeconds === null) {
-        return { label: 'Live', tone: 'live' };
+        return { label: source, tone };
       }
-      const minutes = Math.round((arrival.delaySeconds ?? 0) / 60);
+      const minutes = Math.round(arrival.delaySeconds / 60);
       if (minutes === 0) {
-        return { label: 'Live · on time', tone: 'live' };
+        return { label: `${source} · on time`, tone };
       }
       const late = minutes > 0;
-      return {
-        label: `Live · ${Math.abs(minutes)} min ${late ? 'late' : 'early'}`,
-        tone: 'live',
-      };
+      return { label: `${source} · ${Math.abs(minutes)} min ${late ? 'late' : 'early'}`, tone };
     }
   }
 }

@@ -74,6 +74,38 @@ describe('favourites', () => {
     expect(readFavourites()).toEqual([westmoreland]);
   });
 
+  it('keeps changes on the page while the storage is full, then saves them', () => {
+    saveFavourite(westmoreland);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    });
+
+    saveFavourite(heuston);
+    expect(readFavourites()).toEqual([westmoreland, heuston]);
+    expect(readFavourites()).toBe(readFavourites());
+
+    setItem.mockRestore();
+    removeFavourite(westmoreland.id);
+    expect(readFavourites()).toEqual([heuston]);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual([heuston]);
+  });
+
+  it('keeps changes on the page when the storage is blocked', () => {
+    const blocked = () => {
+      throw new DOMException('Access is denied.', 'SecurityError');
+    };
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+
+    saveFavourite(westmoreland);
+    expect(isSaved(westmoreland.id)).toBe(true);
+
+    getItem.mockRestore();
+    setItem.mockRestore();
+    removeFavourite(westmoreland.id);
+    expect(readFavourites()).toEqual([]);
+  });
+
   it('tells subscribers about changes', () => {
     const onChange = vi.fn();
     const unsubscribe = subscribeFavourites(onChange);

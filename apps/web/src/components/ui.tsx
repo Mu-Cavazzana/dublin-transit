@@ -1,6 +1,23 @@
 import type { Arrival, LuasLine } from '@/lib/api';
-import { stopKind } from '@/lib/format';
+import { stopKind, type StatusTone } from '@/lib/format';
 import { BusIcon } from './icons';
+
+export const TONE_COLOUR: Record<StatusTone, string> = {
+  live: 'text-live',
+  scheduled: 'text-muted',
+  problem: 'text-danger',
+};
+
+/** Where an arrival's time comes from, in one word. `stale` means that the last refresh failed. */
+export function ArrivalSource({ arrival, stale }: { arrival: Arrival; stale: boolean }) {
+  const live = arrival.status === 'realtime';
+  const [label, tone] = stale
+    ? (['Offline', 'problem'] as const)
+    : live
+      ? (['Live', 'live'] as const)
+      : (['Scheduled', 'scheduled'] as const);
+  return <span className={`text-xs font-semibold ${TONE_COLOUR[tone]}`}>{label}</span>;
+}
 
 /** A route number in a rounded box: black on light backgrounds, white on black. */
 export function RouteBadge({

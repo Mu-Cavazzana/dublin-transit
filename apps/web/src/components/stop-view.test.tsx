@@ -2,12 +2,18 @@ import { act, render, screen, within } from '@testing-library/react';
 import { Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REFRESH_MS } from '@/hooks/use-stop-arrivals';
-import type { Arrival, StopArrivals } from '@/lib/api';
+import { REQUEST_TIMEOUT_MS, type Arrival, type StopArrivals, type StopSummary } from '@/lib/api';
 import { readFavourites } from '@/lib/favourites';
 import { StopView } from './stop-view';
 
-// MapLibre needs WebGL, which jsdom does not have.
-vi.mock('./stops-map', () => ({ StopsMap: () => null }));
+// MapLibre needs WebGL, which jsdom does not have. The stand-in keeps the stops it was given.
+const mapStops = vi.hoisted(() => [] as unknown[]);
+vi.mock('./stops-map', () => ({
+  StopsMap: ({ stops }: { stops: StopSummary[] }) => {
+    mapStops.push(stops);
+    return null;
+  },
+}));
 
 const NOW = new Date('2026-12-21T22:40:00Z');
 const at = (minutes: number, seconds = 0) =>
@@ -62,6 +68,18 @@ const arrivals = [
   }),
 ];
 
+/** A request that never gets an answer: it only ends when the caller gives up. */
+const hangingRequest = (_url: string, { signal }: RequestInit) =>
+  new Promise<Response>((_resolve, reject) => {
+    signal?.addEventListener('abort', () => reject(signal.reason));
+  });
+
+async function wait(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
 async function renderStop(id = '8220DB000319') {
   await act(async () => {
     render(
@@ -81,6 +99,7 @@ describe('StopView', () => {
     });
     vi.setSystemTime(NOW);
     localStorage.clear();
+    mapStops.length = 0;
     fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
   });
@@ -121,11 +140,15 @@ describe('StopView', () => {
         delaySeconds: null,
         minutes,
       });
-    const ranelagh = (arrivals: Arrival[], message: string | null) =>
+    const ranelagh = (
+      arrivals: Arrival[],
+      message: string | null,
+      source: 'forecast' | 'timetable' = 'forecast',
+    ) =>
       Response.json({
         ...board(arrivals),
         stop: { id: '8220GA00074', code: '998027', name: 'Ranelagh', lat: 53.326, lon: -6.256 },
-        luas: { code: 'RAN', line: 'green', message },
+        luas: { code: 'RAN', line: 'green', source, message },
       });
 
     it('lists the trams of a live forecast by direction', async () => {
@@ -167,6 +190,26 @@ describe('StopView', () => {
       expect(within(inbound).getByText('No trams forecast.')).toBeInTheDocument();
     });
 
+    it('says that no trams are forecast when the live forecast is empty', async () => {
+      fetchMock.mockResolvedValue(ranelagh([], 'Green Line: no service until 05:30.'));
+      await renderStop('8220GA00074');
+
+      expect(screen.getAllByText('No trams forecast.')).toHaveLength(2);
+      expect(screen.queryByText(/next two hours/)).not.toBeInTheDocument();
+    });
+
+    it('keeps a tram that is due on the page until the next refresh', async () => {
+      fetchMock
+        .mockResolvedValueOnce(ranelagh([tram('outbound', 'Brides Glen', 0)], null))
+        .mockImplementation(hangingRequest);
+      await renderStop('8220GA00074');
+
+      // The forecast is up to 20 seconds old and the page asks again after 30.
+      await wait(50_000);
+
+      expect(screen.getByRole('region', { name: /Next: Green to Brides Glen/ })).toBeVisible();
+    });
+
     it('puts a disruption message in a box', async () => {
       const message = 'Red Line: no service between Heuston and The Point until 21:00.';
       fetchMock.mockResolvedValue(ranelagh([tram('outbound', 'Brides Glen', 2)], message));
@@ -176,7 +219,7 @@ describe('StopView', () => {
     });
 
     it('shows the timetable as one list when the forecast is unavailable', async () => {
-      fetchMock.mockResolvedValue(ranelagh(arrivals, null));
+      fetchMock.mockResolvedValue(ranelagh(arrivals, null, 'timetable'));
       await renderStop('8220GA00074');
 
       expect(screen.queryByRole('region', { name: 'Inbound' })).not.toBeInTheDocument();
@@ -221,6 +264,84 @@ describe('StopView', () => {
 
     expect(screen.getByText(/Offline · updated 30 s ago/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Westmoreland Street' })).toBeInTheDocument();
+  });
+
+  it('does not call old arrivals live', async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json(board(arrivals)))
+      .mockRejectedValue(new TypeError('Failed to fetch'));
+    await renderStop();
+
+    await wait(REFRESH_MS);
+
+    expect(screen.queryByText(/Live/)).not.toBeInTheDocument();
+    expect(screen.getByText('Last known · 2 min late')).toBeInTheDocument();
+  });
+
+  it('does not say that nothing is coming when it cannot know', async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json(board([arrivals[0]])))
+      .mockRejectedValue(new TypeError('Failed to fetch'));
+    await renderStop();
+
+    await wait(10 * 60_000);
+
+    expect(screen.queryByText(/next two hours/)).not.toBeInTheDocument();
+    expect(screen.getByText('No arrivals left from the last update.')).toBeInTheDocument();
+  });
+
+  it('gives up on a request without an answer and asks again', async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json(board(arrivals)))
+      .mockImplementationOnce(hangingRequest)
+      .mockImplementation(() => Promise.resolve(Response.json(board(arrivals))));
+    await renderStop();
+
+    await wait(REFRESH_MS + REQUEST_TIMEOUT_MS);
+    expect(screen.getByText(/Offline · updated 45 s ago/)).toBeInTheDocument();
+
+    await wait(REFRESH_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(screen.getByText('Updated 0 s ago')).toBeInTheDocument();
+  });
+
+  it('keeps the arrivals and asks again when the stop is missing for a moment', async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json(board(arrivals)))
+      .mockResolvedValueOnce(new Response('{}', { status: 404 }))
+      .mockImplementation(() => Promise.resolve(Response.json(board(arrivals))));
+    await renderStop();
+
+    await wait(REFRESH_MS);
+    expect(screen.getByRole('heading', { name: 'Westmoreland Street' })).toBeInTheDocument();
+    expect(screen.getByText(/Offline/)).toBeInTheDocument();
+
+    await wait(REFRESH_MS);
+    expect(screen.getByText('Updated 0 s ago')).toBeInTheDocument();
+  });
+
+  it('asks again as soon as the connection is back', async () => {
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(Response.json(board(arrivals)));
+    await renderStop();
+    expect(screen.getByRole('heading', { name: 'Could not load arrivals' })).toBeInTheDocument();
+
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+
+    expect(screen.getByRole('heading', { name: 'Westmoreland Street' })).toBeInTheDocument();
+  });
+
+  it('does not draw the map again every second', async () => {
+    fetchMock.mockResolvedValue(Response.json(board(arrivals)));
+    await renderStop();
+
+    await wait(3000);
+
+    expect(mapStops.length).toBeGreaterThan(1);
+    expect(new Set(mapStops).size).toBe(1);
   });
 
   it('says when the stop does not exist', async () => {

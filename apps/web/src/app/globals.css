@@ -28,7 +28,10 @@ body {
   color: var(--color-ink);
 }
 
-/* Keep MapLibre's attribution readable but small. */
+/* Keep MapLibre's attribution readable but small, and above the sheet that covers the map's edge. */
 .maplibregl-ctrl-attrib {
   font-size: 11px;
+}
+.maplibregl-map .maplibregl-ctrl-bottom-right {
+  bottom: 20px;
 }

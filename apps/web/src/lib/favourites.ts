@@ -18,6 +18,8 @@ const EMPTY: FavouriteStop[] = [];
 
 let cachedRaw: string | null = null;
 let cachedList: FavouriteStop[] = EMPTY;
+/** The favourites while the browser refuses to store them, or null when they are stored. */
+let unstored: FavouriteStop[] | null = null;
 
 function isFavourite(value: unknown): value is FavouriteStop {
   if (typeof value !== 'object' || value === null) return false;
@@ -44,6 +46,7 @@ function parse(raw: string | null): FavouriteStop[] {
 
 /** The saved stops, in the order they were saved. The same array until they change. */
 export function readFavourites(): FavouriteStop[] {
+  if (unstored) return unstored;
   let raw: string | null;
   try {
     raw = window.localStorage.getItem(STORAGE_KEY);
@@ -61,10 +64,10 @@ export function readFavourites(): FavouriteStop[] {
 function write(list: FavouriteStop[]): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    unstored = null;
   } catch {
     // Full or blocked storage: the change only lasts until the page reloads.
-    cachedRaw = null;
-    cachedList = list;
+    unstored = list;
   }
   window.dispatchEvent(new Event(CHANGE_EVENT));
 }

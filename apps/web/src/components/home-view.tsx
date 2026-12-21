@@ -97,7 +97,7 @@ export function HomeView() {
               Catch your bus
             </h1>
 
-            <div className="flex h-14 items-center gap-2 rounded-full bg-surface pr-2">
+            <div className="flex h-14 shrink-0 items-center gap-2 rounded-full bg-surface pr-2">
               <Link
                 href="/search"
                 className="flex h-full flex-1 items-center gap-3 rounded-full pl-[18px] text-lg font-semibold"
@@ -157,7 +157,8 @@ function AreaList({
   if (area.status === 'zoom-in') {
     return <p className="py-3 text-sm text-muted">Zoom in on the map to see its stops.</p>;
   }
-  if (area.status === 'error' && area.stops.length === 0) {
+  // The stops of the last area that loaded stay on the map, but they are not the ones on screen.
+  if (area.status === 'error') {
     return (
       <p className="py-3 text-sm text-danger">
         Could not load the stops. Move the map to try again.
@@ -168,23 +169,28 @@ function AreaList({
     return <p className="py-3 text-sm text-muted">No stops in this part of the map.</p>;
   }
   return (
-    <ul className="flex flex-col">
-      {area.stops.slice(0, LIST_COUNT).map((stop) => (
-        <li key={stop.id} className="border-b border-line">
-          <button
-            type="button"
-            onClick={() => onSelect(stop)}
-            className="flex min-h-16 w-full items-center gap-3.5 text-left"
-          >
-            <RowIcon>{stop.luas ? <TramIcon size={18} /> : <BusIcon size={18} />}</RowIcon>
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate font-semibold">{stop.name}</span>
-              <span className="text-sm text-muted">{describeStop(stop, userPosition)}</span>
-            </span>
-            <ChevronIcon size={18} className="text-muted" />
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      {area.status === 'ready' && area.truncated && (
+        <p className="py-1 text-sm text-muted">Too many stops to show. Zoom in to see them all.</p>
+      )}
+      <ul className="flex flex-col">
+        {area.stops.slice(0, LIST_COUNT).map((stop) => (
+          <li key={stop.id} className="border-b border-line">
+            <button
+              type="button"
+              onClick={() => onSelect(stop)}
+              className="flex min-h-16 w-full items-center gap-3.5 text-left"
+            >
+              <RowIcon>{stop.luas ? <TramIcon size={18} /> : <BusIcon size={18} />}</RowIcon>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="truncate font-semibold">{stop.name}</span>
+                <span className="text-sm text-muted">{describeStop(stop, userPosition)}</span>
+              </span>
+              <ChevronIcon size={18} className="text-muted" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }

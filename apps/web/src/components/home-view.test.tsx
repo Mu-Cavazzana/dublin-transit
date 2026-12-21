@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { REFRESH_MS } from '@/hooks/use-stop-arrivals';
 import { AREA_DELAY_MS } from '@/hooks/use-stops-in-area';
 import type { StopSummary } from '@/lib/api';
 import { readFavourites, saveFavourite } from '@/lib/favourites';
@@ -49,6 +50,9 @@ vi.mock('./stops-map', () => ({
       </button>
       <button type="button" onClick={() => onViewChange({ ...cityView, zoom: 11 })}>
         Zoom out
+      </button>
+      <button type="button" onClick={() => onViewChange({ ...cityView, northEast: [-6.2, 53.4] })}>
+        Move the map
       </button>
       {stops.map((stop) => (
         <button key={stop.id} type="button" onClick={() => onSelect(stop)}>
@@ -185,6 +189,122 @@ describe('HomeView', () => {
     expect(link).toHaveTextContent('Stop 319 · E2 Harristown');
     expect(link).toHaveTextContent('12 min');
     expect(link).toHaveTextContent('Live');
+  });
+
+  describe('without a connection', () => {
+    const goOffline = () => fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+
+    it('does not call the old arrivals of a saved stop live', async () => {
+      saveFavourite(westmoreland);
+      render(<HomeView />);
+      await flush(0);
+      goOffline();
+
+      await flush(REFRESH_MS);
+
+      const link = screen.getByRole('link', { name: /Westmoreland Street/ });
+      expect(link).toHaveTextContent('E2 Harristown');
+      expect(link).toHaveTextContent('Offline');
+      expect(link).not.toHaveTextContent('Live');
+    });
+
+    it('does not say that nothing is coming to a saved stop', async () => {
+      saveFavourite(westmoreland);
+      render(<HomeView />);
+      await flush(0);
+      goOffline();
+
+      await flush(20 * 60_000);
+
+      const link = screen.getByRole('link', { name: /Westmoreland Street/ });
+      expect(link).toHaveTextContent('Stop 319 · Offline');
+    });
+
+    it('says when the arrivals of a saved stop never loaded', async () => {
+      saveFavourite(westmoreland);
+      goOffline();
+      render(<HomeView />);
+      await flush(0);
+
+      const link = screen.getByRole('link', { name: /Westmoreland Street/ });
+      expect(link).toHaveTextContent('Stop 319 · Could not load arrivals');
+    });
+
+    it('does not call the old arrivals in the preview live', async () => {
+      render(<HomeView />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Map pin Westmoreland Street' }));
+      await flush(0);
+      goOffline();
+
+      await flush(REFRESH_MS);
+
+      const [first] = screen.getAllByRole('listitem');
+      expect(first).toHaveTextContent('E2');
+      expect(first).toHaveTextContent('Offline');
+      expect(first).not.toHaveTextContent('Live');
+    });
+
+    it('says when the stops of a new part of the map did not load', async () => {
+      render(<HomeView />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+      await flush();
+      goOffline();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Move the map' }));
+      await flush();
+
+      expect(screen.getByText(/Could not load the stops/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Stop 319/ })).not.toBeInTheDocument();
+    });
+  });
+
+  it('says when a saved stop is not in the timetable', async () => {
+    saveFavourite({ ...westmoreland, id: 'GONE' });
+    fetchMock.mockResolvedValue(new Response('{}', { status: 404 }));
+    render(<HomeView />);
+    await flush(0);
+
+    expect(screen.getByRole('link', { name: /Westmoreland Street/ })).toHaveTextContent(
+      'Stop 319 · Not in the timetable',
+    );
+  });
+
+  it('says that no trams are forecast at a Luas stop', async () => {
+    saveFavourite(westmoreland);
+    fetchMock.mockImplementation(async (url: string) => {
+      const response = respond(url);
+      if (!url.includes('/arrivals')) return response;
+      return Response.json({
+        ...((await response.json()) as object),
+        luas: { code: 'WES', line: 'green', source: 'forecast', message: null },
+        arrivals: [],
+      });
+    });
+    render(<HomeView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+    await flush();
+
+    expect(screen.getByRole('link', { name: /Westmoreland Street/ })).toHaveTextContent(
+      'Luas · Green line · No trams forecast',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Map pin Westmoreland Street' }));
+    await flush(0);
+    expect(screen.getByText('No trams forecast.')).toBeInTheDocument();
+  });
+
+  it('says when the map cannot show every stop on screen', async () => {
+    fetchMock.mockImplementation(() =>
+      Promise.resolve(Response.json({ stops: [westmoreland], truncated: true })),
+    );
+    render(<HomeView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+    await flush();
+
+    expect(screen.getByText('Too many stops to show. Zoom in to see them all.')).toBeVisible();
+    expect(screen.getByRole('button', { name: /Stop 319/ })).toBeInTheDocument();
   });
 
   it('suggests saving stops when there are none', () => {

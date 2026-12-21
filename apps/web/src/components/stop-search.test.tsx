@@ -104,6 +104,25 @@ describe('StopSearch', () => {
     expect(screen.getByText(/Could not reach the server/)).toBeInTheDocument();
   });
 
+  it('says when there are more matches than it lists', async () => {
+    fetchMock.mockResolvedValue(Response.json({ stops: [westmoreland], truncated: true }));
+    render(<StopSearch />);
+
+    type('street');
+    await settle();
+
+    expect(screen.getByText('There are more matches. Type more of the name.')).toBeInTheDocument();
+  });
+
+  it('does not take more text than the API accepts', () => {
+    render(<StopSearch />);
+
+    expect(screen.getByRole('searchbox', { name: 'Search stops' })).toHaveAttribute(
+      'maxlength',
+      '100',
+    );
+  });
+
   it('does not search for a single letter', async () => {
     render(<StopSearch />);
 
