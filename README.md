@@ -65,7 +65,9 @@ Planned improvements that are not tied to a milestone:
   `https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip`
 - **GTFS-Realtime** from the National Transport Authority (NTA). Needs a free API key from
   [developer.nationaltransport.ie](https://developer.nationaltransport.ie).
-- **Luas forecasts** from the Luas real-time API _(to be confirmed in v0.4)_.
+- **Luas stops and forecasts** from the
+  [Luas Forecasting API](https://data.gov.ie/en_GB/dataset/luas-forecasting-api)
+  (`https://luasforecasts.rpa.ie/xml/get.ashx`), under CC BY 4.0. Free, with no key.
 - **Map tiles** from [OpenFreeMap](https://openfreemap.org), built from
   [OpenStreetMap](https://www.openstreetmap.org/copyright) data. Free, with no key or sign-up.
 
@@ -81,6 +83,7 @@ Planned improvements that are not tied to a milestone:
 │   │   │   ├── config/      # Environment validation
 │   │   │   ├── gtfs/        # Static GTFS importer (zip streaming, parsers, CLI)
 │   │   │   ├── health/      # GET /health (PostgreSQL and Redis checks)
+│   │   │   ├── luas/        # Luas API client, Luas stops and their GTFS platforms
 │   │   │   ├── prisma/      # PrismaService
 │   │   │   ├── realtime/    # GTFS-Realtime decoder, NTA client and polling worker
 │   │   │   ├── redis/       # Shared Redis client
@@ -180,6 +183,24 @@ How it behaves:
 - Every run is recorded in the `gtfs_imports` table with its status and row counts.
 - GTFS times past midnight (such as `25:10:00`) are stored as seconds after the start of
   the service day.
+- At the end it updates the Luas stops (see below). If the Luas API is down, it keeps the Luas
+  stops it already has.
+
+### Luas stops
+
+The GTFS lists each Luas stop as two platforms, one per direction, while the Luas forecasting
+API names each stop by a short code, such as `RAN` for Ranelagh. The Luas import downloads the
+Luas stop list and links each GTFS tram platform to its Luas stop: the one of the same line
+with the same name, or else the closest one within 250 metres. Search and the map then list
+each Luas stop once, and its page shows the trams in both directions.
+
+The GTFS import already runs it. To run it alone, for example after the Luas opens new stops:
+
+```bash
+npm run luas:import -w apps/api
+```
+
+Platforms or Luas stops it could not link are logged as warnings.
 
 ### Realtime arrivals
 
@@ -250,12 +271,16 @@ curl "http://localhost:3000/stops?bbox=-6.265,53.344,-6.255,53.350"
       "name": "Westmoreland Street",
       "lat": 53.34622,
       "lon": -6.25929,
-      "isStation": false
+      "isStation": false,
+      "luas": null
     }
   ],
   "truncated": false
 }
 ```
+
+A Luas stop is listed once, as a station, with its Luas code and line in
+`"luas": { "code": "RAN", "line": "green" }`. Its arrivals cover both platforms.
 
 - A search returns up to `limit` stops (default 10, at most 50): an exact stop number first,
   then names that start with the query, then names that contain it.
@@ -277,6 +302,7 @@ curl "http://localhost:3000/stops?bbox=-6.265,53.344,-6.255,53.350"
 | `npm run test:e2e -w apps/api`    | Run the API end-to-end tests (needs Docker up) |
 | `npm run dev -w apps/web`         | Start the web app on http://localhost:3001     |
 | `npm run gtfs:import -w apps/api` | Download and import the static GTFS timetable  |
+| `npm run luas:import -w apps/api` | Update the Luas stops and link their platforms |
 | `npm run build`                   | Build all workspaces                           |
 
 ### End-to-end tests

@@ -3,13 +3,16 @@ import { Logger, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { type Env, validateEnv } from '../config/env.validation';
+import { LuasModule } from '../luas/luas.module';
+import { LuasStopsService } from '../luas/luas-stops.service';
 import { PrismaModule } from '../prisma/prisma.module';
 import { downloadFile } from './download';
 import { GtfsImporterService } from './gtfs-importer.service';
 import { GtfsModule } from './gtfs.module';
 
 /**
- * Imports the static GTFS timetable into PostgreSQL.
+ * Imports the static GTFS timetable into PostgreSQL, then updates the Luas stops and links
+ * them to their platforms in the new timetable.
  *
  * Usage:
  *   npm run gtfs:import -w apps/api                 # download GTFS_STATIC_URL, then import
@@ -24,6 +27,7 @@ import { GtfsModule } from './gtfs.module';
     }),
     PrismaModule,
     GtfsModule,
+    LuasModule,
   ],
 })
 class ImportGtfsModule {}
@@ -49,6 +53,9 @@ async function main(): Promise<void> {
     logger.log(`Importing ${zipPath}`);
     const result = await app.get(GtfsImporterService).importZip(resolve(zipPath), source);
     logger.log(`Done: ${JSON.stringify(result)}`);
+
+    const luas = await app.get(LuasStopsService).refreshOrLink();
+    logger.log(`Luas: ${JSON.stringify(luas)}`);
   } finally {
     await app.close();
   }

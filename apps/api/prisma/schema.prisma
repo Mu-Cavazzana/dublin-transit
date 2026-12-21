@@ -133,3 +133,40 @@ model GtfsImport {
 
   @@map("gtfs_imports")
 }
+
+// ---------------------------------------------------------------------------
+// Luas
+// Stops come from the Luas forecasting API, which names them by a short code (RAN for
+// Ranelagh). The GTFS lists each Luas stop as one platform per direction, so every Luas stop
+// is linked to its platforms in the timetable.
+// ---------------------------------------------------------------------------
+
+enum LuasLine {
+  red
+  green
+}
+
+model LuasStop {
+  /// Code the forecasting API takes, e.g. RAN.
+  code      String         @id @map("luas_code")
+  name      String
+  line      LuasLine
+  lat       Float
+  lon       Float
+  parkRide  Boolean        @map("park_ride")
+  cycleRide Boolean        @map("cycle_ride")
+  platforms LuasPlatform[]
+
+  @@map("luas_stops")
+}
+
+/// A GTFS stop that is a platform of a Luas stop.
+model LuasPlatform {
+  /// Not a foreign key: the GTFS import replaces every stop, then links the platforms again.
+  stopId   String   @id @map("stop_id")
+  luasCode String   @map("luas_code")
+  luasStop LuasStop @relation(fields: [luasCode], references: [code], onDelete: Cascade)
+
+  @@index([luasCode])
+  @@map("luas_platforms")
+}

@@ -50,17 +50,27 @@ export class ArrivalsService {
     private readonly realtime: RealtimeCacheService,
   ) {}
 
-  /** Next arrivals at a stop, or at every platform of a station. */
+  /** Next arrivals at a stop, or at every platform of a station or a Luas stop. */
   async getArrivals(stopId: string, limit: number, now = Date.now() / 1000): Promise<StopArrivals> {
     const stop = await this.prisma.stop.findUnique({ where: { id: stopId } });
     if (!stop) {
       throw new NotFoundException(`Stop "${stopId}" not found`);
     }
-    const children = await this.prisma.stop.findMany({
-      where: { parentStation: stopId },
-      select: { id: true },
-    });
-    const stopIds = [stop.id, ...children.map((child) => child.id)];
+    const [children, luasPlatforms] = await Promise.all([
+      this.prisma.stop.findMany({ where: { parentStation: stopId }, select: { id: true } }),
+      // A Luas stop has one platform per direction: either one shows both.
+      this.prisma.luasPlatform.findMany({
+        where: { luasStop: { platforms: { some: { stopId } } } },
+        select: { stopId: true },
+      }),
+    ]);
+    const stopIds = [
+      ...new Set([
+        stop.id,
+        ...children.map((child) => child.id),
+        ...luasPlatforms.map((platform) => platform.stopId),
+      ]),
+    ];
 
     // Trips after midnight belong to the previous service day (times such as 25:10:00).
     const today = localDateAt(now);

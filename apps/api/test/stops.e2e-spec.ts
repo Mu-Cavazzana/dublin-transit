@@ -72,6 +72,7 @@ describe('GET /stops (e2e)', () => {
           lat: 50.1,
           lon: -20.0,
           isStation: false,
+          luas: null,
         },
         {
           id: 'E2E_STOPS_B',
@@ -80,6 +81,7 @@ describe('GET /stops (e2e)', () => {
           lat: 50.15,
           lon: -20.0,
           isStation: false,
+          luas: null,
         },
       ],
       truncated: false,
