@@ -11,6 +11,7 @@ describe('validateEnv', () => {
       ...validEnv,
       NODE_ENV: 'development',
       PORT: 3000,
+      WEB_ORIGIN: ['http://localhost:3001'],
       GTFS_STATIC_URL: 'https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip',
       GTFSR_TRIP_UPDATES_URL: 'https://api.nationaltransport.ie/gtfsr/v2/TripUpdates',
       GTFSR_POLL_INTERVAL_SECONDS: 60,
@@ -35,6 +36,17 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...validEnv, GTFSR_POLL_INTERVAL_SECONDS: '5' })).toThrow(
       /GTFSR_POLL_INTERVAL_SECONDS/,
     );
+  });
+
+  it('splits WEB_ORIGIN into a list of origins', () => {
+    expect(
+      validateEnv({ ...validEnv, WEB_ORIGIN: 'http://localhost:3001, https://transit.example' })
+        .WEB_ORIGIN,
+    ).toEqual(['http://localhost:3001', 'https://transit.example']);
+  });
+
+  it('rejects a WEB_ORIGIN that is not a URL', () => {
+    expect(() => validateEnv({ ...validEnv, WEB_ORIGIN: 'localhost' })).toThrow(/WEB_ORIGIN/);
   });
 
   it('rejects an unknown NODE_ENV', () => {
