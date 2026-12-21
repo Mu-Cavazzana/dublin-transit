@@ -53,6 +53,13 @@ export const BusIcon = (props: IconProps) => (
   </Stroke>
 );
 
+export const TramIcon = (props: IconProps) => (
+  <Stroke {...props}>
+    <rect x="6" y="6" width="12" height="11" rx="3" />
+    <path d="M6 12h12M9 20l1-3M15 20l-1-3M9 3h6M12 3v3" />
+  </Stroke>
+);
+
 export const MapIcon = (props: IconProps) => (
   <Stroke {...props}>
     <path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z" />

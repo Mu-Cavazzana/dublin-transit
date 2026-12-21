@@ -1,7 +1,12 @@
 'use client';
 
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl';
+import type {
+  ExpressionSpecification,
+  GeoJSONSource,
+  Map as MapLibreMap,
+  Marker,
+} from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
 import type { StopSummary } from '@/lib/api';
 import { DEFAULT_ZOOM, DUBLIN_CENTRE, type LngLat } from '@/lib/geo';
@@ -40,13 +45,24 @@ interface StopsMapProps {
 
 const EMPTY = { type: 'FeatureCollection', features: [] } as const;
 
+/** Luas stops take the colour of their line; every other stop is black. */
+const STOP_COLOUR: ExpressionSpecification = [
+  'match',
+  ['get', 'line'],
+  'red',
+  '#e2231a',
+  'green',
+  '#00a14b',
+  '#000000',
+];
+
 function toFeatures(stops: StopSummary[]) {
   return {
     type: 'FeatureCollection' as const,
     features: stops.map((stop) => ({
       type: 'Feature' as const,
       id: stop.id,
-      properties: { id: stop.id },
+      properties: { id: stop.id, line: stop.luas?.line ?? '' },
       geometry: { type: 'Point' as const, coordinates: [stop.lon, stop.lat] },
     })),
   };
@@ -63,7 +79,7 @@ function readView(map: MapLibreMap): MapView {
   };
 }
 
-/** A MapLibre map of stops: black squares, the selected one larger. */
+/** A MapLibre map of stops: black dots, Luas stops in their line's colour, the selected one larger. */
 export function StopsMap({
   stops,
   selectedId = null,
@@ -119,7 +135,7 @@ export function StopsMap({
           type: 'circle',
           source: 'stops',
           paint: {
-            'circle-color': '#000000',
+            'circle-color': STOP_COLOUR,
             'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 3, 15, 5, 17, 8],
             'circle-stroke-color': '#ffffff',
             'circle-stroke-width': 1.5,
@@ -131,7 +147,7 @@ export function StopsMap({
           source: 'stops',
           filter: ['==', ['get', 'id'], ''],
           paint: {
-            'circle-color': '#000000',
+            'circle-color': STOP_COLOUR,
             'circle-radius': 13,
             'circle-stroke-color': '#ffffff',
             'circle-stroke-width': 3,

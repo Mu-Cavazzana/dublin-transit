@@ -1,6 +1,9 @@
 /** Base URL of the Dublin Transit API. Set NEXT_PUBLIC_API_URL to point at another server. */
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
 
+export type LuasLine = 'red' | 'green';
+export type LuasDirection = 'inbound' | 'outbound';
+
 export interface StopSummary {
   id: string;
   code: string | null;
@@ -8,6 +11,8 @@ export interface StopSummary {
   lat: number;
   lon: number;
   isStation: boolean;
+  /** Set for a Luas stop, which groups the platforms of both directions. */
+  luas: { code: string; line: LuasLine } | null;
 }
 
 export interface StopList {
@@ -49,9 +54,6 @@ export function searchStops(query: string, signal?: AbortSignal): Promise<StopLi
 }
 
 export type ArrivalStatus = 'realtime' | 'scheduled' | 'canceled' | 'skipped';
-
-export type LuasLine = 'red' | 'green';
-export type LuasDirection = 'inbound' | 'outbound';
 
 export interface Arrival {
   /** Null for a live Luas forecast, which does not name the trip. */

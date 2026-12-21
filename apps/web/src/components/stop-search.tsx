@@ -3,8 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useId, useState } from 'react';
 import { searchStops, type StopSummary } from '@/lib/api';
-import { ChevronIcon, PinIcon } from './icons';
-import { RowIcon } from './ui';
+import { ChevronIcon, PinIcon, TramIcon } from './icons';
+import { RowIcon, StopKind } from './ui';
 
 /** Waits this long after the last keystroke before searching. */
 export const SEARCH_DELAY_MS = 250;
@@ -91,13 +91,11 @@ export function StopSearch({ mapLink }: { mapLink?: React.ReactNode }) {
                   href={`/stops/${encodeURIComponent(stop.id)}`}
                   className="flex min-h-[68px] items-center gap-3.5 py-2 focus-visible:bg-surface focus-visible:outline-none"
                 >
-                  <RowIcon>
-                    <PinIcon />
-                  </RowIcon>
+                  <RowIcon>{stop.luas ? <TramIcon size={18} /> : <PinIcon />}</RowIcon>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate font-semibold">{stop.name}</span>
                     <span className="text-sm text-muted">
-                      {stop.isStation ? 'Station' : stop.code ? `Stop ${stop.code}` : 'Stop'}
+                      <StopKind stop={stop} />
                     </span>
                   </span>
                   <ChevronIcon size={18} className="text-muted" />

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Arrival } from './api';
-import { describeStatus, formatAge, formatClock, formatCountdown, formatWhen } from './format';
+import {
+  describeStatus,
+  formatAge,
+  formatClock,
+  formatCountdown,
+  formatWhen,
+  isNormalService,
+  stopKind,
+} from './format';
 
 const arrival = (overrides: Partial<Arrival>): Arrival => ({
   tripId: 'T1',
@@ -70,5 +78,24 @@ describe('formatAge', () => {
     [185, '3 min ago'],
   ])('%p s → %s', (seconds, expected) => {
     expect(formatAge(seconds)).toBe(expected);
+  });
+});
+
+describe('stopKind', () => {
+  it.each([
+    [{ code: '319', isStation: false, luas: null }, 'Stop 319'],
+    [{ code: null, isStation: false, luas: null }, 'Stop'],
+    [{ code: null, isStation: true, luas: null }, 'Station'],
+    [{ code: '998027', isStation: true, luas: { line: 'green' } }, 'Luas · Green line'],
+    [{ code: null, isStation: true, luas: { line: 'red' } }, 'Luas · Red line'],
+  ] as const)('%o → %s', (stop, label) => {
+    expect(stopKind(stop)).toBe(label);
+  });
+});
+
+describe('isNormalService', () => {
+  it('tells the everyday message from a disruption', () => {
+    expect(isNormalService('Green Line services operating normally')).toBe(true);
+    expect(isNormalService('No Red Line service between Heuston and The Point')).toBe(false);
   });
 });

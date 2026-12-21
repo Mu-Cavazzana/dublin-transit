@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-/* Colours and fonts from the v2 "map-first" design on Claude Design. */
+/* Colours and fonts from the v2 "map-first" design. */
 @theme {
   --color-ink: #000000;
   --color-paper: #ffffff;
@@ -12,6 +12,9 @@
   --color-live-bright: #3dd68c;
   --color-danger: #d32f2f;
   --color-you: #276ef1;
+  /* Luas line colours, only for the small dot that tells the lines apart. */
+  --color-luas-red: #e2231a;
+  --color-luas-green: #00a14b;
 
   --font-sans: var(--font-inter), system-ui, sans-serif;
   --font-display: var(--font-inter-tight), var(--font-inter), system-ui, sans-serif;

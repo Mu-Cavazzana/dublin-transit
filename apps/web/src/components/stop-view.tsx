@@ -4,20 +4,22 @@ import Link from 'next/link';
 import { use } from 'react';
 import { useNow } from '@/hooks/use-now';
 import { useStopArrivals } from '@/hooks/use-stop-arrivals';
-import { type Arrival, arrivalKey, type StopArrivals } from '@/lib/api';
+import { type Arrival, arrivalKey, type LuasDirection, type StopArrivals } from '@/lib/api';
 import {
   CLOCK_SECONDS,
   describeStatus,
+  DIRECTION_NAMES,
   formatAge,
   formatClock,
   formatCountdown,
   formatWhen,
+  isNormalService,
   type StatusTone,
 } from '@/lib/format';
 import { BackIcon } from './icons';
 import { SaveButton } from './save-button';
 import { StopsMap } from './stops-map';
-import { RouteBadge } from './ui';
+import { RouteBadge, StopKind } from './ui';
 
 /** An arrival stays listed for this long after its expected time, in case the bus is late. */
 const GRACE_MS = 30_000;
@@ -91,6 +93,15 @@ function ArrivalsBoard({
   );
   const rest = upcoming.filter((arrival) => arrival !== next);
   const { stop } = data;
+  // A live Luas forecast splits the trams by direction; the timetable fallback does not.
+  const byDirection = data.luas !== null && upcoming.some((arrival) => arrival.direction !== null);
+  const updated = (
+    <p className={`text-[13px] ${stale ? 'text-danger' : 'text-muted'}`}>
+      {stale
+        ? `Offline · updated ${formatAge((now - receivedAt) / 1000)}`
+        : `Updated ${formatAge((now - receivedAt) / 1000)}`}
+    </p>
+  );
 
   return (
     <main className="mx-auto flex w-full max-w-xl flex-1 flex-col">
@@ -101,7 +112,7 @@ function ArrivalsBoard({
           interactive={false}
           initialCentre={[stop.lon, stop.lat]}
           initialZoom={STOP_ZOOM}
-          stops={[{ ...stop, isStation: false }]}
+          stops={[{ ...stop, isStation: false, luas: data.luas }]}
           selectedId={stop.id}
         />
         <Link
@@ -122,41 +133,137 @@ function ArrivalsBoard({
           <h1 className="font-display text-[28px] leading-tight font-bold tracking-tight">
             {stop.name}
           </h1>
-          <p className="text-[15px] text-muted">{stop.code ? `Stop ${stop.code}` : 'Station'}</p>
-        </div>
-
-        {next ? (
-          <NextArrival arrival={next} seconds={secondsUntil(next)} />
-        ) : (
-          <p className="rounded-2xl bg-surface p-4 text-[15px]">
-            No buses or trams in the next two hours.
-          </p>
-        )}
-
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="font-display text-lg font-bold">Next arrivals</h2>
-          <p className={`text-[13px] ${stale ? 'text-danger' : 'text-muted'}`}>
-            {stale
-              ? `Offline · updated ${formatAge((now - receivedAt) / 1000)}`
-              : `Updated ${formatAge((now - receivedAt) / 1000)}`}
+          <p className="text-[15px] text-muted">
+            <StopKind stop={{ code: stop.code, isStation: !stop.code, luas: data.luas }} />
           </p>
         </div>
 
-        {rest.length > 0 ? (
-          <ul className="-mt-1.5 flex flex-col">
-            {rest.map((arrival) => (
-              <ArrivalRow
-                key={arrivalKey(arrival)}
-                arrival={arrival}
-                seconds={secondsUntil(arrival)}
+        {data.luas?.message && <LineMessage message={data.luas.message} />}
+
+        {byDirection ? (
+          <>
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="font-display text-lg font-bold">Next trams</h2>
+              {updated}
+            </div>
+            {(['inbound', 'outbound'] as const).map((direction) => (
+              <DirectionSection
+                key={direction}
+                direction={direction}
+                arrivals={upcoming.filter((arrival) => arrival.direction === direction)}
+                secondsUntil={secondsUntil}
               />
             ))}
-          </ul>
+          </>
         ) : (
-          <p className="text-sm text-muted">No other arrivals in the next two hours.</p>
+          <TimetableArrivals
+            next={next}
+            rest={rest}
+            updated={updated}
+            secondsUntil={secondsUntil}
+          />
         )}
       </div>
     </main>
+  );
+}
+
+/** The next arrival as a countdown, then the others, for a bus stop or a station. */
+function TimetableArrivals({
+  next,
+  rest,
+  updated,
+  secondsUntil,
+}: {
+  next: Arrival | undefined;
+  rest: Arrival[];
+  updated: React.ReactNode;
+  secondsUntil: (arrival: Arrival) => number;
+}) {
+  return (
+    <>
+      {next ? (
+        <NextArrival arrival={next} seconds={secondsUntil(next)} />
+      ) : (
+        <p className="rounded-2xl bg-surface p-4 text-[15px]">
+          No buses or trams in the next two hours.
+        </p>
+      )}
+
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="font-display text-lg font-bold">Next arrivals</h2>
+        {updated}
+      </div>
+
+      {rest.length > 0 ? (
+        <ul className="-mt-1.5 flex flex-col">
+          {rest.map((arrival) => (
+            <ArrivalRow
+              key={arrivalKey(arrival)}
+              arrival={arrival}
+              seconds={secondsUntil(arrival)}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted">No other arrivals in the next two hours.</p>
+      )}
+    </>
+  );
+}
+
+/** One direction of a Luas stop: its next tram as a countdown, then the others. */
+function DirectionSection({
+  direction,
+  arrivals,
+  secondsUntil,
+}: {
+  direction: LuasDirection;
+  arrivals: Arrival[];
+  secondsUntil: (arrival: Arrival) => number;
+}) {
+  const [first, ...others] = arrivals;
+  const { title, detail } = DIRECTION_NAMES[direction];
+  const headingId = `direction-${direction}`;
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2.5">
+      <div className="flex items-baseline gap-2">
+        <h3 id={headingId} className="font-display text-base font-bold">
+          {title}
+        </h3>
+        <span className="text-[13px] text-muted">{detail}</span>
+      </div>
+      {first ? (
+        <>
+          <NextArrival arrival={first} seconds={secondsUntil(first)} />
+          {others.length > 0 && (
+            <ul className="flex flex-col">
+              {others.map((arrival) => (
+                <ArrivalRow
+                  key={arrivalKey(arrival)}
+                  arrival={arrival}
+                  seconds={secondsUntil(arrival)}
+                />
+              ))}
+            </ul>
+          )}
+        </>
+      ) : (
+        <p className="rounded-2xl bg-surface p-4 text-[15px]">No trams forecast.</p>
+      )}
+    </section>
+  );
+}
+
+/** The Luas line's service message: quiet when all is well, boxed when there is a problem. */
+function LineMessage({ message }: { message: string }) {
+  if (isNormalService(message)) {
+    return <p className="-mt-1.5 text-sm text-muted">{message}</p>;
+  }
+  return (
+    <p role="status" className="rounded-2xl border-2 border-ink p-4 text-[15px] font-semibold">
+      {message}
+    </p>
   );
 }
 

@@ -1,4 +1,4 @@
-import type { Arrival } from './api';
+import type { Arrival, LuasDirection, LuasLine } from './api';
 
 /** Under this many seconds away, an arrival shows as "Due". */
 export const DUE_SECONDS = 60;
@@ -69,4 +69,28 @@ export function describeStatus(arrival: Arrival): { label: string; tone: StatusT
 export function formatAge(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
   return whole < 60 ? `${whole} s ago` : `${Math.floor(whole / 60)} min ago`;
+}
+
+export const LUAS_LINE_NAMES: Record<LuasLine, string> = { red: 'Red', green: 'Green' };
+
+/** What kind of stop this is: "Luas · Green line", "Station", "Stop 319" or "Stop". */
+export function stopKind(stop: {
+  code: string | null;
+  isStation: boolean;
+  luas: { line: LuasLine } | null;
+}): string {
+  if (stop.luas) return `Luas · ${LUAS_LINE_NAMES[stop.luas.line]} line`;
+  if (stop.isStation) return 'Station';
+  return stop.code ? `Stop ${stop.code}` : 'Stop';
+}
+
+/** Headings for the two directions of a Luas stop. */
+export const DIRECTION_NAMES: Record<LuasDirection, { title: string; detail: string }> = {
+  inbound: { title: 'Inbound', detail: 'Towards the city centre' },
+  outbound: { title: 'Outbound', detail: 'Away from the city centre' },
+};
+
+/** True for the everyday "services operating normally" message, which needs no attention. */
+export function isNormalService(message: string): boolean {
+  return /operating normally/i.test(message);
 }

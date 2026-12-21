@@ -9,6 +9,7 @@ const westmoreland = {
   lat: 53.34622,
   lon: -6.25929,
   isStation: false,
+  luas: null,
 };
 
 function type(text: string) {
@@ -48,6 +49,25 @@ describe('StopSearch', () => {
     const link = screen.getByRole('link', { name: /Westmoreland Street/ });
     expect(link).toHaveAttribute('href', '/stops/8220DB000319');
     expect(link).toHaveTextContent('Stop 319');
+  });
+
+  it('marks a Luas stop with its line', async () => {
+    const ranelagh = {
+      id: '8220GA00074',
+      code: '998027',
+      name: 'Ranelagh',
+      lat: 53.326,
+      lon: -6.256,
+      isStation: true,
+      luas: { code: 'RAN', line: 'green' },
+    };
+    fetchMock.mockResolvedValue(Response.json({ stops: [ranelagh], truncated: false }));
+    render(<StopSearch />);
+
+    type('ranelagh');
+    await settle();
+
+    expect(screen.getByRole('link', { name: /Ranelagh/ })).toHaveTextContent('Luas · Green line');
   });
 
   it('searches once, after the user stops typing', async () => {

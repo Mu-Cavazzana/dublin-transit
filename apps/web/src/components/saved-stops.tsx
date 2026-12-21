@@ -5,9 +5,9 @@ import { useFavourites } from '@/hooks/use-favourites';
 import { useNow } from '@/hooks/use-now';
 import { useStopArrivals } from '@/hooks/use-stop-arrivals';
 import type { FavouriteStop } from '@/lib/favourites';
-import { formatWhen } from '@/lib/format';
+import { formatWhen, stopKind } from '@/lib/format';
 import { ChevronIcon, StarIcon } from './icons';
-import { RowIcon } from './ui';
+import { LuasLineDot, RowIcon } from './ui';
 
 /** The stops saved on this device, each with its next bus or tram. */
 export function SavedStops() {
@@ -34,7 +34,8 @@ export function SavedStops() {
 function SavedStopRow({ stop }: { stop: FavouriteStop }) {
   const { state } = useStopArrivals(stop.id);
   const now = useNow();
-  const label = stop.code ? `Stop ${stop.code}` : 'Station';
+  const luas = state.status === 'ready' ? state.data.luas : null;
+  const label = stopKind({ code: stop.code, isStation: !stop.code, luas });
 
   let detail = label;
   let when: { value: string; live: boolean } | null = null;
@@ -71,7 +72,10 @@ function SavedStopRow({ stop }: { stop: FavouriteStop }) {
         </RowIcon>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate font-semibold">{stop.name}</span>
-          <span className="truncate text-sm text-muted">{detail}</span>
+          <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted">
+            {luas && <LuasLineDot line={luas.line} />}
+            <span className="truncate">{detail}</span>
+          </span>
         </span>
         {when ? (
           <span className="flex shrink-0 flex-col items-end">
