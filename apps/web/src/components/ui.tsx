@@ -1,4 +1,5 @@
-import type { Arrival } from '@/lib/api';
+import type { Arrival, LuasLine } from '@/lib/api';
+import { stopKind } from '@/lib/format';
 import { BusIcon } from './icons';
 
 /** A route number in a rounded box: black on light backgrounds, white on black. */
@@ -47,6 +48,35 @@ export function RowIcon({ children }: { children: React.ReactNode }) {
   return (
     <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface">
       {children}
+    </span>
+  );
+}
+
+/** A small dot in the colour of a Luas line, the only colour on the page besides status. */
+export function LuasLineDot({ line }: { line: LuasLine }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-block size-2 shrink-0 rounded-full ${
+        line === 'red' ? 'bg-luas-red' : 'bg-luas-green'
+      }`}
+    />
+  );
+}
+
+/** The kind of stop ("Stop 319", "Luas · Green line"), with the line's dot for a Luas stop. */
+export function StopKind({
+  stop,
+  extra,
+}: {
+  stop: Parameters<typeof stopKind>[0];
+  /** More text after a middle dot, such as the walking time. */
+  extra?: string;
+}) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      {stop.luas && <LuasLineDot line={stop.luas.line} />}
+      <span className="truncate">{extra ? `${stopKind(stop)} · ${extra}` : stopKind(stop)}</span>
     </span>
   );
 }

@@ -13,6 +13,7 @@ const westmoreland: StopSummary = {
   lat: 53.34622,
   lon: -6.25929,
   isStation: false,
+  luas: null,
 };
 const astonQuay: StopSummary = {
   id: '8220DB000325',
@@ -21,6 +22,7 @@ const astonQuay: StopSummary = {
   lat: 53.3467,
   lon: -6.2599,
   isStation: false,
+  luas: null,
 };
 
 const cityView: MapView = {

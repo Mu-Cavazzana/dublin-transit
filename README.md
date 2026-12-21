@@ -5,7 +5,7 @@
 A real-time dashboard for Dublin Bus and Luas arrivals. Search a stop, see the next
 departures counting down, save your favourite stops and get a "time to leave" alert.
 
-> **Status:** work in progress. Milestones v0.1 to v0.3 (web app) are done; v0.4 (Luas) is next.
+> **Status:** work in progress. Milestones v0.1 to v0.4 (Luas) are done; v1.0 is next.
 > Target for v1.0 is **17 January 2027**.
 
 ## Free and open source
@@ -44,7 +44,7 @@ pull requests are merged and CI is green.
 - [x] **v0.2 Realtime arrivals:** GTFS-Realtime worker with a Redis cache and
       `GET /stops/:id/arrivals`, with unit tests.
 - [x] **v0.3 Web app:** Next.js frontend with stop search, map, favourites and a live countdown.
-- [ ] **v0.4 Luas:** next trams per Luas stop from the Luas real-time forecasting API.
+- [x] **v0.4 Luas:** next trams per Luas stop from the Luas real-time forecasting API.
 - [ ] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests, a self-hosting
       guide and a free public instance.
 
@@ -139,6 +139,9 @@ npm run dev -w apps/web
 The home page is a map of Dublin with the stops on screen listed below it. Tap a stop to see
 its next arrivals, use **Nearby** to jump to where you are, or search a stop by name or number.
 Each stop has its own page with a live countdown that refreshes every 30 seconds.
+
+Luas stops show on the map in their line's colour, red or green. A Luas stop's page lists the
+trams in each direction, inbound and outbound, with the line's service message on top.
 
 Tap **Save** on a stop to add it to **Saved** on the home page, with its next bus. Saved stops
 are kept in the browser's local storage, so they stay on that device and need no account.

@@ -109,7 +109,7 @@ describe('StopView', () => {
     expect(rows[1]).toHaveTextContent('22:59');
   });
 
-  it('lists the trams of a live Luas forecast', async () => {
+  describe('at a Luas stop', () => {
     const tram = (direction: 'inbound' | 'outbound', headsign: string, minutes: number) =>
       arrival({
         tripId: null,
@@ -121,24 +121,68 @@ describe('StopView', () => {
         delaySeconds: null,
         minutes,
       });
-    fetchMock.mockResolvedValue(
+    const ranelagh = (arrivals: Arrival[], message: string | null) =>
       Response.json({
-        ...board([
-          tram('outbound', 'Brides Glen', 2),
-          tram('inbound', 'Broombridge', 4),
-          tram('outbound', 'Brides Glen', 9),
-        ]),
-        luas: { code: 'RAN', line: 'green', message: 'Green Line services operating normally' },
-      }),
-    );
-    await renderStop();
+        ...board(arrivals),
+        stop: { id: '8220GA00074', code: '998027', name: 'Ranelagh', lat: 53.326, lon: -6.256 },
+        luas: { code: 'RAN', line: 'green', message },
+      });
 
-    const next = screen.getByRole('region', { name: /Next: Green to Brides Glen, 2 min/ });
-    expect(within(next).getByText('Live')).toBeInTheDocument();
-    const rows = screen.getAllByRole('listitem');
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveTextContent('Broombridge');
-    expect(rows[1]).toHaveTextContent('Brides Glen');
+    it('lists the trams of a live forecast by direction', async () => {
+      fetchMock.mockResolvedValue(
+        ranelagh(
+          [
+            tram('outbound', 'Brides Glen', 2),
+            tram('inbound', 'Broombridge', 4),
+            tram('outbound', 'Sandyford', 9),
+          ],
+          'Green Line services operating normally',
+        ),
+      );
+      await renderStop('8220GA00074');
+
+      expect(screen.getByText('Luas · Green line')).toBeInTheDocument();
+      expect(screen.getByText('Green Line services operating normally')).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+      const inbound = screen.getByRole('region', { name: 'Inbound' });
+      expect(
+        within(inbound).getByRole('region', { name: /Next: Green to Broombridge, 4 min/ }),
+      ).toBeInTheDocument();
+      expect(within(inbound).queryAllByRole('listitem')).toHaveLength(0);
+
+      const outbound = screen.getByRole('region', { name: 'Outbound' });
+      const next = within(outbound).getByRole('region', { name: /Next: Green to Brides Glen/ });
+      expect(within(next).getByText('Live')).toBeInTheDocument();
+      const rows = within(outbound).getAllByRole('listitem');
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toHaveTextContent('Sandyford');
+    });
+
+    it('says when a direction has no trams', async () => {
+      fetchMock.mockResolvedValue(ranelagh([tram('outbound', 'Brides Glen', 2)], null));
+      await renderStop('8220GA00074');
+
+      const inbound = screen.getByRole('region', { name: 'Inbound' });
+      expect(within(inbound).getByText('No trams forecast.')).toBeInTheDocument();
+    });
+
+    it('puts a disruption message in a box', async () => {
+      const message = 'Red Line: no service between Heuston and The Point until 21:00.';
+      fetchMock.mockResolvedValue(ranelagh([tram('outbound', 'Brides Glen', 2)], message));
+      await renderStop('8220GA00074');
+
+      expect(screen.getByRole('status')).toHaveTextContent(message);
+    });
+
+    it('shows the timetable as one list when the forecast is unavailable', async () => {
+      fetchMock.mockResolvedValue(ranelagh(arrivals, null));
+      await renderStop('8220GA00074');
+
+      expect(screen.queryByRole('region', { name: 'Inbound' })).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Next arrivals' })).toBeInTheDocument();
+      expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    });
   });
 
   it('counts down every second', async () => {

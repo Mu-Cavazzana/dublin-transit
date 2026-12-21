@@ -19,7 +19,7 @@ export function StopPreview({
   onClose,
 }: {
   stop: StopSummary;
-  subtitle: string;
+  subtitle: React.ReactNode;
   onClose: () => void;
 }) {
   const { state } = useStopArrivals(stop.id);

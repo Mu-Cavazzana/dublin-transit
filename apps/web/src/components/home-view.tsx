@@ -6,21 +6,22 @@ import { useGeolocation } from '@/hooks/use-geolocation';
 import { useStopsInArea } from '@/hooks/use-stops-in-area';
 import type { StopSummary } from '@/lib/api';
 import { distanceMetres, formatWalk, type LngLat } from '@/lib/geo';
-import { BusIcon, ChevronIcon, LocateIcon, SearchIcon } from './icons';
+import { BusIcon, ChevronIcon, LocateIcon, SearchIcon, TramIcon } from './icons';
 import { SavedStops } from './saved-stops';
 import { StopPreview } from './stop-preview';
 import { StopsMap, type CameraTarget, type MapView } from './stops-map';
-import { BrandPill, RowIcon } from './ui';
+import { BrandPill, RowIcon, StopKind } from './ui';
 
 /** How many of the stops on screen the sheet lists. */
 const LIST_COUNT = 6;
 const NEARBY_ZOOM = 16;
 
-function describeStop(stop: StopSummary, userPosition: LngLat | null): string {
-  const name = stop.isStation ? 'Station' : stop.code ? `Stop ${stop.code}` : 'Stop';
-  return userPosition
-    ? `${name} · ${formatWalk(distanceMetres(userPosition, [stop.lon, stop.lat]))}`
-    : name;
+/** "Stop 319 · 4 min walk", "Luas · Green line" and so on. */
+function describeStop(stop: StopSummary, userPosition: LngLat | null) {
+  const walk = userPosition
+    ? formatWalk(distanceMetres(userPosition, [stop.lon, stop.lat]))
+    : undefined;
+  return <StopKind stop={stop} extra={walk} />;
 }
 
 /** The home page: a map of stops with a sheet to search, list and preview them. */
@@ -175,9 +176,7 @@ function AreaList({
             onClick={() => onSelect(stop)}
             className="flex min-h-16 w-full items-center gap-3.5 text-left"
           >
-            <RowIcon>
-              <BusIcon size={18} />
-            </RowIcon>
+            <RowIcon>{stop.luas ? <TramIcon size={18} /> : <BusIcon size={18} />}</RowIcon>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="truncate font-semibold">{stop.name}</span>
               <span className="text-sm text-muted">{describeStop(stop, userPosition)}</span>
