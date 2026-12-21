@@ -41,17 +41,22 @@ async function main(): Promise<void> {
   });
 
   try {
-    let zipPath = process.argv[2];
-    let source = zipPath;
-    if (!zipPath) {
-      source = app.get(ConfigService<Env, true>).get('GTFS_STATIC_URL', { infer: true });
-      logger.log(`Downloading ${source}`);
-      await downloadFile(source, DOWNLOAD_PATH);
+    const config = app.get(ConfigService<Env, true>);
+    let source = process.argv[2];
+    let zipPath: string;
+    if (source) {
+      // npm runs this in apps/api; INIT_CWD is the folder where the user typed the command.
+      zipPath = resolve(process.env.INIT_CWD ?? '', source);
+    } else {
+      source = config.get('GTFS_STATIC_URL', { infer: true });
       zipPath = DOWNLOAD_PATH;
+      logger.log(`Downloading ${source}`);
+      await downloadFile(source, zipPath);
     }
 
-    logger.log(`Importing ${zipPath}`);
-    const result = await app.get(GtfsImporterService).importZip(resolve(zipPath), source);
+    const operators = config.get('GTFS_OPERATORS', { infer: true });
+    logger.log(`Importing ${zipPath} (${operators.join(', ') || 'every operator'})`);
+    const result = await app.get(GtfsImporterService).importZip(zipPath, source, operators);
     logger.log(`Done: ${JSON.stringify(result)}`);
 
     const luas = await app.get(LuasStopsService).refreshOrLink();

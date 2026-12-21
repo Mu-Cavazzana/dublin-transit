@@ -253,6 +253,8 @@ export class ArrivalsService {
           gte: Math.floor(now - dayStart - LOOKBACK_SECONDS),
           lte: Math.ceil(now - dayStart + LOOKAHEAD_SECONDS),
         },
+        // 1 means that nobody can board, such as at the last stop of a trip.
+        pickupType: { not: 1 },
         trip: { serviceId: { in: serviceIds } },
       },
       include: { trip: { include: { route: true } } },

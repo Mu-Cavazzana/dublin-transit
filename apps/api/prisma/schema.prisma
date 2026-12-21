@@ -16,6 +16,8 @@ datasource db {
 // Static GTFS timetable
 // Reference: https://gtfs.org/documentation/schedule/reference/
 // IDs are the GTFS IDs from the feed, so the realtime feed can reference them.
+// The importer replaces these tables with new copies, so no other table can have a foreign key
+// to them.
 // ---------------------------------------------------------------------------
 
 model Agency {
@@ -54,6 +56,7 @@ model Stop {
   stopTimes     StopTime[]
 
   @@index([code])
+  @@index([parentStation])
   @@map("stops")
 }
 
@@ -106,11 +109,13 @@ model StopTime {
   arrivalSeconds   Int     @map("arrival_seconds")
   departureSeconds Int     @map("departure_seconds")
   stopHeadsign     String? @map("stop_headsign")
+  /// 0 = riders can board, 1 = they cannot (the last stop of the trip), 2 or 3 = on request
+  pickupType       Int     @default(0) @map("pickup_type")
   trip             Trip    @relation(fields: [tripId], references: [id], onDelete: Cascade)
   stop             Stop    @relation(fields: [stopId], references: [id], onDelete: Cascade)
 
   @@id([tripId, stopSequence])
-  @@index([stopId, departureSeconds])
+  @@index([stopId, arrivalSeconds])
   @@map("stop_times")
 }
 

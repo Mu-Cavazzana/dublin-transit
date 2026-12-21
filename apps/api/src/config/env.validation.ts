@@ -1,5 +1,12 @@
 import { z } from 'zod';
 
+/** Text separated by commas, as a list. */
+const list = (value: string) =>
+  value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
 /**
  * Schema for the environment variables the API needs.
  * The app fails fast on startup if any of them is missing or invalid.
@@ -11,12 +18,7 @@ export const envSchema = z.object({
   WEB_ORIGIN: z
     .string()
     .default('http://localhost:3001')
-    .transform((value) =>
-      value
-        .split(',')
-        .map((origin) => origin.trim())
-        .filter(Boolean),
-    )
+    .transform(list)
     .pipe(z.array(z.url({ protocol: /^https?$/ })).min(1)),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
@@ -30,6 +32,8 @@ export const envSchema = z.object({
   GTFS_STATIC_URL: z
     .url()
     .default('https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip'),
+  // The operators to import from it, by any part of their name. Empty imports all of them.
+  GTFS_OPERATORS: z.string().default('Dublin Bus,Go-Ahead,Luas').transform(list),
   // Luas forecasting API: the stop list and the next trams per stop. Needs no key.
   LUAS_API_URL: z.url().default('https://luasforecasts.rpa.ie/xml/get.ashx'),
 });

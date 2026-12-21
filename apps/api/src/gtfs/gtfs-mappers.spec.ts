@@ -123,7 +123,13 @@ describe('GTFS mappers', () => {
         arrivalSeconds: 86_580,
         departureSeconds: 86_610,
         stopHeadsign: null,
+        pickupType: 0,
       });
+    });
+
+    it('reads whether riders can board', () => {
+      const result = mapStopTime({ ...base, arrival_time: '10:00:00', pickup_type: '1' });
+      expect(result.pickupType).toBe(1);
     });
 
     it('reuses the other time when one of them is empty', () => {

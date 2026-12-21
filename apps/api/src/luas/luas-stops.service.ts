@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { LuasClient } from './luas.client';
 import { matchPlatforms, type TramPlatform } from './luas-platform-matcher';
@@ -14,12 +15,32 @@ export interface LinkResult {
 /** How many unmatched platforms or stops are named in the log. */
 const MAX_LOGGED = 10;
 
+/** A new list needs at least this share of the stored stops of each line. */
+const MIN_STOPS_SHARE = 0.8;
+
 /** Reads the line from a GTFS route name such as "Green" or "Red". */
 function lineOfRoute(name: string | null): LuasLine | null {
   const lower = (name ?? '').toLowerCase();
   if (lower.includes('red')) return 'red';
   if (lower.includes('green')) return 'green';
   return null;
+}
+
+/**
+ * Rejects a list that lost many of the stops of a line, or all of them: it is incomplete, since
+ * the Luas hardly ever closes a stop.
+ */
+function checkComplete(stops: LuasStopData[], stored: LuasStopData[]): void {
+  if (stops.length === 0) {
+    throw new Error('The Luas list has no stops');
+  }
+  for (const line of ['red', 'green'] as const) {
+    const count = stops.filter((stop) => stop.line === line).length;
+    const expected = stored.filter((stop) => stop.line === line).length;
+    if (count < expected * MIN_STOPS_SHARE) {
+      throw new Error(`The Luas list has only ${count} of the ${expected} ${line} line stops`);
+    }
+  }
 }
 
 /** Keeps the Luas stops in the database and links them to their platforms in the GTFS. */
@@ -34,9 +55,16 @@ export class LuasStopsService {
 
   /** Downloads the Luas stop list, stores it and links the platforms. */
   async refresh(): Promise<LinkResult> {
-    const stops = await this.client.fetchStops();
-    await this.replaceStops(stops);
-    return this.linkPlatforms();
+    const [stops, stored] = await Promise.all([
+      this.client.fetchStops(),
+      this.prisma.luasStop.findMany(),
+    ]);
+    checkComplete(stops, stored);
+    return this.link(stops, [
+      // Their links go with them, and link() writes the new ones.
+      this.prisma.luasStop.deleteMany(),
+      this.prisma.luasStop.createMany({ data: stops }),
+    ]);
   }
 
   /**
@@ -53,29 +81,26 @@ export class LuasStopsService {
     }
   }
 
-  /** Replaces the stored Luas stops. Their platform links go too, so link them again after. */
-  async replaceStops(stops: LuasStopData[]): Promise<void> {
-    if (stops.length === 0) {
-      throw new Error('The Luas stop list is empty; keeping the current stops');
-    }
-    await this.prisma.$transaction([
-      this.prisma.luasStop.deleteMany(),
-      this.prisma.luasStop.createMany({ data: stops }),
-    ]);
-  }
-
   /**
    * Links every tram platform in the GTFS to its Luas stop, replacing the current links.
    * Run it after each GTFS import, since the import replaces every stop.
    */
   async linkPlatforms(): Promise<LinkResult> {
-    const [stops, platforms] = await Promise.all([
-      this.prisma.luasStop.findMany({ orderBy: { code: 'asc' } }),
-      this.tramPlatforms(),
-    ]);
-    const match = matchPlatforms(stops, platforms);
+    return this.link(await this.prisma.luasStop.findMany({ orderBy: { code: 'asc' } }));
+  }
+
+  /**
+   * Writes the links in one transaction with `before`, so the stops are never stored without
+   * their platforms.
+   */
+  private async link(
+    stops: LuasStopData[],
+    before: Prisma.PrismaPromise<unknown>[] = [],
+  ): Promise<LinkResult> {
+    const match = matchPlatforms(stops, await this.tramPlatforms());
 
     await this.prisma.$transaction([
+      ...before,
       this.prisma.luasPlatform.deleteMany(),
       this.prisma.luasPlatform.createMany({ data: match.links }),
     ]);

@@ -28,8 +28,11 @@ export function required(row: GtfsRow, field: string): string {
   return value;
 }
 
+/** The largest number that fits in a PostgreSQL INTEGER. */
+const MAX_INTEGER = 2 ** 31 - 1;
+
 export function parseInteger(value: string, field: string): number {
-  if (!/^-?\d+$/.test(value)) {
+  if (!/^-?\d+$/.test(value) || Math.abs(Number(value)) > MAX_INTEGER) {
     throw new GtfsParseError(`Field "${field}" is not an integer: "${value}"`);
   }
   return Number(value);
@@ -42,7 +45,7 @@ export function parseOptionalInteger(row: GtfsRow, field: string): number | null
 
 export function parseFloatField(value: string, field: string): number {
   const number = Number(value);
-  if (value === '' || Number.isNaN(number)) {
+  if (value === '' || !Number.isFinite(number)) {
     throw new GtfsParseError(`Field "${field}" is not a number: "${value}"`);
   }
   return number;

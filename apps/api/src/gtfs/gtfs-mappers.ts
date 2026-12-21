@@ -106,5 +106,6 @@ export function mapStopTime(row: GtfsRow): Prisma.StopTimeCreateManyInput {
     arrivalSeconds: parseGtfsTime(arrivalTime),
     departureSeconds: parseGtfsTime(departureTime),
     stopHeadsign: optional(row, 'stop_headsign'),
+    pickupType: parseOptionalInteger(row, 'pickup_type') ?? 0,
   };
 }

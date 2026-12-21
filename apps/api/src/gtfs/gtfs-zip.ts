@@ -1,7 +1,16 @@
 import type { Readable } from 'node:stream';
-import { parse } from 'csv-parse';
+import { parse, type Parser } from 'csv-parse';
 import yauzl from 'yauzl';
-import type { GtfsRow } from './gtfs-parsers';
+
+/** Turns the text of a GTFS file into rows, one object per CSV line, keyed by header. */
+export function csvRows(): Parser {
+  return parse({
+    columns: (header: string[]) => header.map((column) => column.trim()),
+    bom: true,
+    skip_empty_lines: true,
+    relax_column_count: true,
+  });
+}
 
 /**
  * Read-only access to the .txt files of a GTFS zip.
@@ -24,24 +33,13 @@ export class GtfsZip {
     return this.entries.has(fileName);
   }
 
-  /** Streams the rows of a GTFS file, one object per CSV line, keyed by header. */
-  async *rows(fileName: string): AsyncGenerator<GtfsRow> {
+  /** The bytes of a GTFS file. Use it in a pipeline(), which passes on the errors of the zip. */
+  async read(fileName: string): Promise<Readable> {
     const entry = this.entries.get(fileName);
     if (!entry) {
       throw new Error(`${fileName} not found in the GTFS zip`);
     }
-    const stream: Readable = await this.zip.openReadStreamPromise(entry);
-    const parser = stream.pipe(
-      parse({
-        columns: (header: string[]) => header.map((column) => column.trim()),
-        bom: true,
-        skip_empty_lines: true,
-        relax_column_count: true,
-      }),
-    );
-    for await (const row of parser) {
-      yield row as GtfsRow;
-    }
+    return this.zip.openReadStreamPromise(entry);
   }
 
   close(): void {

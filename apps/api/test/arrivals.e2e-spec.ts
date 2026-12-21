@@ -168,6 +168,19 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
     });
   });
 
+  it('leaves out a bus that riders cannot board', async () => {
+    const id = { tripId_stopSequence: { tripId: 'E2E_T2', stopSequence: 4 } };
+    await prisma.stopTime.update({ where: id, data: { pickupType: 1 } });
+
+    const response = await request(app.getHttpServer())
+      .get('/stops/E2E_PLATFORM/arrivals')
+      .expect(200);
+
+    const { arrivals } = response.body as StopArrivals;
+    expect(arrivals.map((arrival) => arrival.tripId)).toEqual(['E2E_T1']);
+    await prisma.stopTime.update({ where: id, data: { pickupType: 0 } });
+  });
+
   describe('at a stop with many kinds of trips', () => {
     const calendar = (serviceId: string, startDate: string, endDate: string) => ({
       serviceId,
