@@ -21,7 +21,8 @@ one. Journey planning, fares, Irish Rail and user accounts are out of scope for 
 
 ## Quick start
 
-You need Node.js 24 and Docker with Docker Compose.
+To run the whole app with Docker alone, see [Self-hosting](docs/self-hosting.md). To work on the
+code, you need Node.js 24 and Docker with Docker Compose:
 
 ```bash
 # 1. Create your settings file, then edit it: see the notes below
@@ -53,7 +54,8 @@ Then open http://localhost:3001.
 
 ## Documentation
 
-- [Self-hosting](docs/self-hosting.md): every setting, the timetable import, and how to update.
+- [Self-hosting](docs/self-hosting.md): the whole app with Docker, every setting, the timetable
+  import, and how to update.
 - [API](docs/api.md): the endpoints, with examples, and how arrivals are calculated.
 
 ## Roadmap
@@ -70,7 +72,7 @@ Then open http://localhost:3001.
 
 - **Backend:** TypeScript, NestJS, Prisma, PostgreSQL, Redis
 - **Frontend:** Next.js, React, Tailwind CSS, MapLibre GL JS
-- **Tooling:** Docker Compose, Jest, Vitest, Testing Library, ESLint, Prettier, GitHub Actions
+- **Tooling:** Docker Compose, Caddy, Jest, Vitest, Testing Library, ESLint, Prettier, GitHub Actions
 
 ```text
 apps/api            NestJS API, timetable importer and realtime worker

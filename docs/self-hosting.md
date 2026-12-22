@@ -1,83 +1,88 @@
 # Self-hosting
 
-How to run your own copy, import the timetable and keep it up to date.
+How to run your own copy, on your computer or on a server, and keep it up to date.
 
-> **Not ready for the public internet yet.** Docker Compose runs only PostgreSQL and Redis; the API
-> and the web app run with Node.js. There is no HTTPS or request limit, and `docker-compose.yml`
-> opens the database ports with a default password. Until v1.0 adds a production setup, run it
-> on your own computer or a private network.
+> **Not ready for a public site yet.** The app still has no request limit and no page with the
+> credits that the NTA asks for. Both come before v1.0. Until then, keep your copy on your own
+> computer or a private network.
 
 ## What you need
 
-- Node.js 24 (see `.nvmrc`)
 - Docker with Docker Compose
-- About 2.5 GB of free disk space. The timetable of Dublin takes about 600 MB, and an import needs
-  room for a second copy while it runs. All of Ireland takes about twice that.
+- About 6 GB of free disk space. Building the app takes about 4 GB. The timetable of Dublin takes
+  about 600 MB, and an import needs room for a second copy while it runs. All of Ireland takes
+  about twice that.
 - A free API key from [developer.nationaltransport.ie](https://developer.nationaltransport.ie) for
   live bus times. It is optional: without it, buses show the timetable only.
 
 ## Set it up
 
 ```bash
-# 1. Create your settings file, then edit it: see the two settings below
+# 1. Create your settings file, then edit it: see the settings below
 cp .env.example .env
 
-# 2. Start PostgreSQL and Redis
-docker compose up -d
+# 2. Build and start everything (a few minutes the first time)
+docker compose -f docker-compose.prod.yml up -d --build
 
-# 3. Install the dependencies
-npm install
-
-# 4. Create the database tables
-npm run prisma:deploy -w apps/api
-
-# 5. Download and import the timetable (about a minute)
-npm run gtfs:import -w apps/api
+# 3. Download and import the timetable (about a minute)
+docker compose -f docker-compose.prod.yml run --rm import
 ```
 
-Two settings to change in `.env` before you go on:
+Then open http://localhost.
 
-- `NTA_API_KEY`: your key, for live bus times.
+Settings to change in `.env` before step 2:
+
+- `POSTGRES_PASSWORD`: a password for the database, with only letters and numbers, because it
+  becomes part of an address. PostgreSQL keeps the one from its first start, so choose it now.
+- `NTA_API_KEY`: your key, for live bus times. The NTA allows one request per minute for each key,
+  so do not run two copies of the app with the same key.
 - `GTFS_STATIC_URL`: the free copy of the timetable, if you are outside Ireland. See
   [Where the timetable comes from](#where-the-timetable-comes-from).
+- `HTTP_PORT` and `HTTPS_PORT`: only if another program already uses port 80 or 443. With
+  `HTTP_PORT=8080`, the app is at http://localhost:8080.
 
-## Start it
+### What runs
 
-For development, run each one in its own terminal. They restart when the code changes:
+| Service             | What it does                                                                |
+| ------------------- | --------------------------------------------------------------------------- |
+| `caddy`             | The only one open to the network. Serves the web app, and the API at `/api` |
+| `web`               | The web app                                                                 |
+| `api`               | The API, which also asks the NTA for live times                             |
+| `postgres`, `redis` | The timetable and the live times. Only the other containers can reach them  |
+| `migrate`           | Updates the database tables each time you run `up`, then stops              |
+| `import`            | Imports the timetable, only when you run it                                 |
 
-```bash
-npm run start:dev -w apps/api
-npm run dev -w apps/web
-```
-
-To run the built version instead:
-
-```bash
-npm run build
-
-# Each one in its own terminal
-npm run start:prod -w apps/api
-npm run start -w apps/web
-```
-
-The web app is at http://localhost:3001. To check the API and its connections:
+They start again by themselves after the computer restarts, as soon as Docker starts. These
+commands show how they are and stop them:
 
 ```bash
-curl http://localhost:3000/health
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs -f api
+
+# Stops everything and keeps the data. With -v at the end, it deletes the data too.
+docker compose -f docker-compose.prod.yml down
 ```
 
 ### Open it from another device
 
-The web app calls the API at `http://localhost:3000`, which works only on the same computer. For a
-phone on your network, use the computer's address, such as `192.168.1.20`:
+On your network, use the computer's address, such as `http://192.168.1.20`. There is nothing to
+change. Browsers share the location only with `localhost` or HTTPS sites, so **Nearby** does not
+work this way.
 
-1. In `apps/web/.env.local`, set `NEXT_PUBLIC_API_URL=http://192.168.1.20:3000`.
-2. In `.env`, set `WEB_ORIGIN=http://localhost:3001,http://192.168.1.20:3001`.
-3. Build and start both again. The address of the API is fixed when the web app is built, so a
-   restart alone does not change it.
+## Put it on a server
 
-Browsers share the location only with `localhost` or HTTPS sites, so **Nearby** does not work this
-way.
+You need a domain, or a free subdomain, that points to the server, and ports 80 and 443 open. Add
+the domain to `.env`:
+
+```bash
+SITE_ADDRESS=transit.example.com
+```
+
+Then follow the steps in [Set it up](#set-it-up). Caddy gets the HTTPS certificate and renews it,
+and sends HTTP visitors to HTTPS.
+
+If the server runs nothing else from this folder, also add
+`COMPOSE_FILE=docker-compose.prod.yml` to `.env`. Then `docker compose` needs no `-f` option.
 
 ## The timetable
 
@@ -95,14 +100,19 @@ GTFS_STATIC_URL=https://storage.googleapis.com/mobilitydata-datasets-prod/tld-59
 You can also import a zip you already have:
 
 ```bash
-npm run gtfs:import -w apps/api -- path/to/GTFS_Realtime.zip
+docker compose -f docker-compose.prod.yml run --rm -v ./GTFS_Realtime.zip:/feed.zip import /feed.zip
 ```
 
 ### Keep it up to date
 
-Run `npm run gtfs:import -w apps/api` again from time to time, for example once a week. Live times
-match only the timetable that is in use now, so with an old one buses go back to showing scheduled
-times. The API keeps answering during the import.
+Run the import again from time to time, for example once a week:
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm import
+```
+
+Live times match only the timetable that is in use now, so with an old one buses go back to showing
+scheduled times. The API keeps answering during the import.
 
 ### Choose the operators
 
@@ -140,42 +150,78 @@ or Luas stops it could not link are logged as warnings.
 To run only this part, for example after the Luas opens new stops:
 
 ```bash
-npm run luas:import -w apps/api
+docker compose -f docker-compose.prod.yml run --rm api node dist/luas/import-luas.cli.js
 ```
 
 ## Settings
 
-The API, the importer and Docker Compose read `.env` in the root folder.
+Everything reads `.env` in the root folder. After a change, run the `up` command again.
 
-| Variable                                                                           | Default                        | What it does                                                                              |
-| ---------------------------------------------------------------------------------- | ------------------------------ | ----------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                                                     | required                       | The PostgreSQL connection. `.env.example` matches Docker Compose.                         |
-| `REDIS_URL`                                                                        | required                       | The Redis connection. `.env.example` matches Docker Compose.                              |
-| `PORT`                                                                             | `3000`                         | The port of the API.                                                                      |
-| `WEB_ORIGIN`                                                                       | `http://localhost:3001`        | The addresses of the web app that can call the API, separated by commas.                  |
-| `NTA_API_KEY`                                                                      | none                           | Turns on live bus times.                                                                  |
-| `GTFSR_POLL_INTERVAL_SECONDS`                                                      | `60`                           | How often to ask the NTA for live times.                                                  |
-| `GTFSR_TRIP_UPDATES_URL`                                                           | the NTA feed                   | Where live bus times come from.                                                           |
-| `GTFS_STATIC_URL`                                                                  | the Transport for Ireland feed | Where the timetable comes from.                                                           |
-| `GTFS_OPERATORS`                                                                   | `Dublin Bus,Go-Ahead,Luas`     | The operators to import. Empty means all of them.                                         |
-| `LUAS_API_URL`                                                                     | the Luas Forecasting API       | Where Luas stops and forecasts come from.                                                 |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_PORT`, `REDIS_PORT` | see `.env.example`             | Used by Docker Compose. If you change one, change `DATABASE_URL` or `REDIS_URL` to match. |
+| Variable                       | Default                        | What it does                                                                             |
+| ------------------------------ | ------------------------------ | ---------------------------------------------------------------------------------------- |
+| `SITE_ADDRESS`                 | none                           | Your domain, for HTTPS. Without it, the app uses HTTP and answers at any address.        |
+| `HTTP_PORT`, `HTTPS_PORT`      | `80`, `443`                    | The ports of the app on your computer. A server needs the defaults to get a certificate. |
+| `POSTGRES_PASSWORD`            | required                       | The password of the database.                                                            |
+| `POSTGRES_USER`, `POSTGRES_DB` | see `.env.example`             | The user and the name of the database.                                                   |
+| `NTA_API_KEY`                  | none                           | Turns on live bus times.                                                                 |
+| `GTFSR_POLL_INTERVAL_SECONDS`  | `60`                           | How often to ask the NTA for live times.                                                 |
+| `GTFSR_TRIP_UPDATES_URL`       | the NTA feed                   | Where live bus times come from.                                                          |
+| `GTFS_STATIC_URL`              | the Transport for Ireland feed | Where the timetable comes from.                                                          |
+| `GTFS_OPERATORS`               | `Dublin Bus,Go-Ahead,Luas`     | The operators to import. Empty means all of them.                                        |
+| `LUAS_API_URL`                 | the Luas Forecasting API       | Where Luas stops and forecasts come from.                                                |
 
 PostgreSQL applies the user, password and database name only the first time it starts, so choose
 them before the first `docker compose up`.
 
-The web app has one setting, `NEXT_PUBLIC_API_URL`, in `apps/web/.env.local`. See
-[Open it from another device](#open-it-from-another-device).
+These are only for [development](#run-it-for-development). With `docker-compose.prod.yml`, leave
+them as they are:
+
+| Variable                      | Default                 | What it does                                                                        |
+| ----------------------------- | ----------------------- | ----------------------------------------------------------------------------------- |
+| `DATABASE_URL`                | required                | The PostgreSQL connection. If you change a `POSTGRES_` setting, change it to match. |
+| `REDIS_URL`                   | required                | The Redis connection. If you change `REDIS_PORT`, change it to match.               |
+| `PORT`                        | `3000`                  | The port of the API.                                                                |
+| `WEB_ORIGIN`                  | `http://localhost:3001` | The addresses of the web app that can call the API, separated by commas.            |
+| `POSTGRES_PORT`, `REDIS_PORT` | `5432`, `6379`          | The ports of PostgreSQL and Redis on your computer.                                 |
 
 ## Update to a new version
 
-Stop the API and the web app, then:
-
 ```bash
 git pull
-npm install
-npm run prisma:deploy -w apps/api
-npm run build
+docker compose -f docker-compose.prod.yml up -d --build
 ```
 
-Start both again.
+This also updates the database tables. To free the space of the old version, run
+`docker image prune`.
+
+## Run it for development
+
+You need Node.js 24 (see `.nvmrc`). Here Docker runs only PostgreSQL and Redis, with their ports
+open and their own data, apart from the setup above:
+
+```bash
+# 1. Create your settings file, if you have none yet
+cp .env.example .env
+
+# 2. Start PostgreSQL and Redis
+docker compose up -d
+
+# 3. Install the dependencies and create the database tables
+npm install
+npm run prisma:deploy -w apps/api
+
+# 4. Download and import the timetable. For a zip you already have, add: -- path/to/feed.zip
+npm run gtfs:import -w apps/api
+
+# 5. Start the API and, in another terminal, the web app. They restart when the code changes
+npm run start:dev -w apps/api
+npm run dev -w apps/web
+```
+
+The web app is at http://localhost:3001 and the API at http://localhost:3000. If the setup above is
+also running, leave `NTA_API_KEY` empty in one of the two, or use another key.
+
+The web app calls the API at `http://localhost:3000`, which works only on the same computer. To
+open it from a phone, set `NEXT_PUBLIC_API_URL=http://192.168.1.20:3000` in `apps/web/.env.local`
+and `WEB_ORIGIN=http://localhost:3001,http://192.168.1.20:3001` in `.env`, with the address of your
+computer, and start both again.

@@ -1,0 +1,11 @@
+# Settings and secrets never go into an image: docker-compose.prod.yml passes them in.
+**/.env*
+
+# Downloaded, installed or built again inside the image
+**/node_modules
+**/data
+**/dist
+**/coverage
+**/.next
+**/*.tsbuildinfo
+apps/api/src/generated

@@ -91,3 +91,33 @@ jobs:
         run: |
           node dist/main.js &
           curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://localhost:3000/health
+
+  docker:
+    name: Production Docker setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      COMPOSE_FILE: docker-compose.prod.yml
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Start everything
+        run: |
+          cp .env.example .env
+          docker compose up -d --build
+
+      - name: Import the timetable of the tests
+        run: |
+          zip -j feed.zip apps/api/test/fixtures/gtfs/*.txt
+          docker compose run --rm -e GTFS_OPERATORS= -v "$PWD/feed.zip:/feed.zip:ro" import /feed.zip
+
+      - name: Check that one address serves the web app and the API
+        run: |
+          curl --fail --silent --show-error http://localhost | grep '<title>Dublin Transit</title>'
+          curl --fail --silent --show-error 'http://localhost/api/stops?q=trinity' | grep '"code":"271"'
+
+      - name: Show the logs
+        if: failure()
+        run: docker compose logs

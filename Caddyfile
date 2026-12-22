@@ -1,0 +1,13 @@
+# The only part of docker-compose.prod.yml that is open to the network. It puts the web app and
+# the API (under /api) at one address, and gets the HTTPS certificate when SITE_ADDRESS is a domain.
+{$SITE_ADDRESS} {
+	encode
+
+	handle_path /api/* {
+		reverse_proxy api:3000
+	}
+
+	handle {
+		reverse_proxy web:3001
+	}
+}
