@@ -52,6 +52,11 @@ export default function CreditsPage() {
           They stay in this browser. To show the next bus at each one, the app asks its server for
           the arrivals at those stops, without saying who you are.
         </Item>
+        <Item title="Without a connection">
+          This browser also keeps the last times of each saved stop, and the page that shows them
+          when the app cannot reach its server. Removing a stop deletes its times. Clearing the data
+          of this site deletes everything.
+        </Item>
         <Item title="Your location">
           The app asks for it only when you tap Nearby or the location button. The map then moves to
           where you are, so the app’s server and OpenFreeMap learn which area is on your screen.

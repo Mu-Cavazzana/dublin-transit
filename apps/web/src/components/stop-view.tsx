@@ -8,7 +8,11 @@ import { MessagePage, RetryButton } from './message-page';
 /** The page of a stop: its next arrivals, or why they cannot be shown. */
 export function StopView({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { state, retry } = useStopArrivals(decodeURIComponent(id));
+  return <StopById stopId={decodeURIComponent(id)} />;
+}
+
+export function StopById({ stopId }: { stopId: string }) {
+  const { state, retry } = useStopArrivals(stopId);
 
   if (state.status === 'loading') {
     return <StopViewSkeleton />;
