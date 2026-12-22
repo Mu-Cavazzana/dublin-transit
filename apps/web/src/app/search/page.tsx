@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { DataCredits } from '@/components/data-credits';
 import { BackIcon, MapIcon } from '@/components/icons';
 import { StopSearch } from '@/components/stop-search';
 import { RowIcon } from '@/components/ui';
@@ -29,6 +30,9 @@ export default function SearchPage() {
           </Link>
         }
       />
+      <div className="mt-auto px-4 pt-6 pb-8">
+        <DataCredits />
+      </div>
     </main>
   );
 }

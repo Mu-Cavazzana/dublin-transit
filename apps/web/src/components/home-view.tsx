@@ -6,6 +6,7 @@ import { useGeolocation } from '@/hooks/use-geolocation';
 import { useStopsInArea } from '@/hooks/use-stops-in-area';
 import type { StopSummary } from '@/lib/api';
 import { distanceMetres, formatWalk, type LngLat } from '@/lib/geo';
+import { DataCredits } from './data-credits';
 import { BusIcon, ChevronIcon, LocateIcon, SearchIcon, TramIcon } from './icons';
 import { SavedStops } from './saved-stops';
 import { StopPreview } from './stop-preview';
@@ -158,6 +159,8 @@ export function HomeView() {
               </h2>
               <AreaList area={area} userPosition={userPosition} onSelect={select} />
             </div>
+
+            <DataCredits />
           </>
         )}
       </section>

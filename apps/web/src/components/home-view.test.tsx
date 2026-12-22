@@ -386,6 +386,15 @@ describe('HomeView', () => {
     expect(screen.getByRole('link', { name: 'Find a stop' })).toHaveAttribute('href', '/search');
   });
 
+  it('leads to the credits of the data', () => {
+    render(<HomeView />);
+
+    expect(screen.getByRole('link', { name: 'Credits and privacy' })).toHaveAttribute(
+      'href',
+      '/credits',
+    );
+  });
+
   it('explains when location is turned off', async () => {
     vi.stubGlobal('navigator', {
       geolocation: {
