@@ -29,6 +29,8 @@ x-api: &api
     PORT: 3000
     DATABASE_URL: postgresql://${POSTGRES_USER:-dublin}:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/${POSTGRES_DB:-dublin_transit}?schema=public
     REDIS_URL: redis://redis:6379
+    # Caddy, the only way in, says who the visitor is.
+    TRUST_PROXY: 'true'
 
 services:
   caddy:

@@ -9,10 +9,7 @@ import type {
 } from 'maplibre-gl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StopSummary } from '@/lib/api';
-import { DEFAULT_ZOOM, DUBLIN_CENTRE, type LngLat } from '@/lib/geo';
-
-/** Free OpenStreetMap vector tiles, no key needed. Positron is a quiet, light grey style. */
-export const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
+import { DEFAULT_ZOOM, DUBLIN_CENTRE, type LngLat, MAP_STYLE_URL } from '@/lib/geo';
 
 export interface MapView {
   southWest: LngLat;

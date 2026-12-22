@@ -125,6 +125,21 @@ jobs:
           curl --fail --silent --show-error http://localhost | grep '<title>Dublin Transit</title>'
           curl --fail --silent --show-error 'http://localhost/api/stops?q=trinity' | grep '"code":"271"'
 
+      - name: Check the security headers
+        run: |
+          curl -fsS -o /dev/null -D - http://localhost | grep -i '^content-security-policy:'
+          curl -fsS -o /dev/null -D - http://localhost/api/health | grep -i '^content-security-policy:'
+
+      # 700 requests that claim to come from two visitors: over the limit of 300, even when a new
+      # minute starts halfway. A visitor at another address, a container, still gets an answer.
+      - name: Check the request limit
+        run: |
+          for visitor in 1 2; do
+            curl -sS -o /dev/null -w '%{http_code}\n' -H "X-Forwarded-For: 192.0.2.$visitor" \
+              'http://localhost/api/stops?q=trinity&request=[1-350]'
+          done | sort | uniq -c | tee /dev/stderr | grep ' 429$'
+          docker compose exec -T web wget -q --spider http://caddy/api/health
+
       - name: Show the logs
         if: failure()
         run: docker compose logs

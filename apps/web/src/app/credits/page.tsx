@@ -61,8 +61,9 @@ export default function CreditsPage() {
           does. See its <A href="https://openfreemap.org/privacy/">privacy policy</A>.
         </Item>
         <Item title="Server">
-          It keeps no list of visits. When something fails, its error log can include your IP
-          address and the page you asked for.
+          It keeps no list of visits. So that nobody can overload it, it counts the requests from
+          each IP address, only in its memory, and forgets them within two minutes. When something
+          fails, its error log can include your IP address and the page you asked for.
         </Item>
       </Section>
 

@@ -227,6 +227,16 @@ Except for `/health`, errors have a `message` that says what is wrong:
 | ------ | -------------------------------------------------- |
 | `400`  | A parameter is missing, repeated or not valid.     |
 | `404`  | The stop does not exist in the imported timetable. |
+| `429`  | Too many requests: see the limit below.            |
+
+## Request limit
+
+Each visitor can make 300 requests per minute, over all the endpoints. A visitor is an IPv4
+address, or an IPv6 network (`/56`), which is what a home gets. The API answers `429` to the rest,
+and `Retry-After` says how many seconds to wait. The
+[`RateLimit` header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/) of
+every answer says how many requests are left. To change the limit, see
+[self-hosting.md](self-hosting.md#limits-and-security).
 
 ## Calling it from a browser
 

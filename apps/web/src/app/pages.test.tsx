@@ -59,6 +59,7 @@ describe('credits page', () => {
     render(<CreditsPage />);
 
     expect(screen.getByRole('heading', { name: 'Your privacy' })).toBeInTheDocument();
+    expect(screen.getByText(/counts the requests from each IP address/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to the map' })).toHaveAttribute('href', '/');
   });
 });

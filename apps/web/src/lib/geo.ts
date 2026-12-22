@@ -1,6 +1,12 @@
 /** A point as [longitude, latitude], the order MapLibre and GeoJSON use. */
 export type LngLat = [number, number];
 
+/**
+ * Free OpenStreetMap vector tiles, no key needed. Positron is a quiet, light grey style. Browsers
+ * may only load the map from this server: see security-headers.ts.
+ */
+export const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
+
 /** O'Connell Bridge, the middle of Dublin. */
 export const DUBLIN_CENTRE: LngLat = [-6.2592, 53.3472];
 export const DEFAULT_ZOOM = 15;
