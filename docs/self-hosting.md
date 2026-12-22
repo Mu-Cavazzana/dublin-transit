@@ -40,15 +40,15 @@ Settings to change in `.env` before step 2:
 
 ### What runs
 
-| Service             | What it does                                                                |
-| ------------------- | --------------------------------------------------------------------------- |
-| `caddy`             | The only one open to the network. Serves the web app, and the API at `/api` |
-| `web`               | The web app                                                                 |
-| `api`               | The API, which also asks the NTA for live times                             |
-| `postgres`, `redis` | The timetable and the live times. Only the other containers can reach them  |
-| `migrate`           | Updates the database tables each time you run `up`, then stops              |
-| `daily-import`      | Imports the timetable at the first start, then looks for a new one each day |
-| `import`            | Imports the timetable now, only when you run it                             |
+| Service             | What it does                                                                   |
+| ------------------- | ------------------------------------------------------------------------------ |
+| `caddy`             | The only one open to the network. Serves the web app, and the API at `/api`    |
+| `web`               | The web app                                                                    |
+| `api`               | The API, which also asks the NTA for live times and sends the alerts           |
+| `postgres`, `redis` | The data: timetable, live times and alerts. Only the other containers reach it |
+| `migrate`           | Updates the database tables each time you run `up`, then stops                 |
+| `daily-import`      | Imports the timetable at the first start, then looks for a new one each day    |
+| `import`            | Imports the timetable now, only when you run it                                |
 
 They start again by themselves after the computer restarts, as soon as Docker starts. These
 commands show how they are and stop them:
@@ -227,6 +227,7 @@ Everything reads `.env` in the root folder. After a change, run the `up` command
 | `GTFS_STATIC_URL`              | the Transport for Ireland feed | Where the timetable comes from.                                                          |
 | `GTFS_OPERATORS`               | `Dublin Bus,Go-Ahead,Luas`     | The operators to import. Empty means all of them.                                        |
 | `LUAS_API_URL`                 | the Luas Forecasting API       | Where Luas stops and forecasts come from.                                                |
+| `PUSH_CONTACT`                 | the page of this project       | How the push services can reach you: `https://` and a site, or `mailto:` and an email.   |
 
 PostgreSQL applies the user, password and database name only the first time it starts, so choose
 them before the first `docker compose up`.
