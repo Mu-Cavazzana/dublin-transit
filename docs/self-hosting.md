@@ -2,9 +2,8 @@
 
 How to run your own copy, on your computer or on a server, and keep it up to date.
 
-> **Not ready for a public site yet.** The app still has no request limit and no page with the
-> credits that the NTA asks for. Both come before v1.0. Until then, keep your copy on your own
-> computer or a private network.
+> **Not ready for a public site yet.** The app still has no request limit, which comes before v1.0.
+> Until then, keep your copy on your own computer or a private network.
 
 ## What you need
 
@@ -35,8 +34,8 @@ Settings to change in `.env` before step 2:
 
 - `POSTGRES_PASSWORD`: a password for the database, with only letters and numbers, because it
   becomes part of an address. PostgreSQL keeps the one from its first start, so choose it now.
-- `NTA_API_KEY`: your key, for live bus times. The NTA allows one request per minute for each key,
-  so do not run two copies of the app with the same key.
+- `NTA_API_KEY`: your key, for live bus times. Each copy of the app needs its own: see
+  [The rules of the data providers](#the-rules-of-the-data-providers).
 - `GTFS_STATIC_URL`: the free copy of the timetable, if you are outside Ireland. See
   [Where the timetable comes from](#where-the-timetable-comes-from).
 - `HTTP_PORT` and `HTTPS_PORT`: only if another program already uses port 80 or 443. With
@@ -166,6 +165,22 @@ To run only this part, for example after the Luas opens new stops:
 docker compose -f docker-compose.prod.yml run --rm api node dist/luas/import-luas.cli.js
 ```
 
+## The rules of the data providers
+
+The data is free to use, under a few rules. The app follows them for you:
+
+- **One request per minute.** The
+  [NTA's usage policy](https://developer.nationaltransport.ie/usagepolicy) allows one request for
+  live times every 60 seconds for each key. The app keeps the time of the last one in Redis, so it
+  also waits its turn after a restart. Until then it shows the live times it already had.
+- **Credits.** The policy asks public sites to name the NTA, link to it and say that the data comes
+  "as is". The Luas data and the map ask for credit too. The app does this at the bottom of its
+  pages and at `/credits`, which also explains what happens to the visitor's data. If you change
+  the app, keep the credits, and keep the privacy part true.
+
+The app cannot see other copies that use the same key. If you run two, for example on your computer
+and on a server, give each one its own: the NTA gives every user a pair of keys.
+
 ## Settings
 
 Everything reads `.env` in the root folder. After a change, run the `up` command again.
@@ -177,7 +192,7 @@ Everything reads `.env` in the root folder. After a change, run the `up` command
 | `POSTGRES_PASSWORD`            | required                       | The password of the database.                                                            |
 | `POSTGRES_USER`, `POSTGRES_DB` | see `.env.example`             | The user and the name of the database.                                                   |
 | `NTA_API_KEY`                  | none                           | Turns on live bus times.                                                                 |
-| `GTFSR_POLL_INTERVAL_SECONDS`  | `60`                           | How often to ask the NTA for live times.                                                 |
+| `GTFSR_POLL_INTERVAL_SECONDS`  | `60`                           | The wait between two requests to the NTA. It cannot be less than 60.                     |
 | `GTFSR_TRIP_UPDATES_URL`       | the NTA feed                   | Where live bus times come from.                                                          |
 | `GTFS_STATIC_URL`              | the Transport for Ireland feed | Where the timetable comes from.                                                          |
 | `GTFS_OPERATORS`               | `Dublin Bus,Go-Ahead,Luas`     | The operators to import. Empty means all of them.                                        |
@@ -234,7 +249,7 @@ npm run dev -w apps/web
 Nothing imports the timetable every day here, so repeat step 4 from time to time.
 
 The web app is at http://localhost:3001 and the API at http://localhost:3000. If the setup above is
-also running, leave `NTA_API_KEY` empty in one of the two, or use another key.
+also running, use another `NTA_API_KEY` in one of the two, or leave it empty.
 
 The web app calls the API at `http://localhost:3000`, which works only on the same computer. To
 open it from a phone, set `NEXT_PUBLIC_API_URL=http://192.168.1.20:3000` in `apps/web/.env.local`

@@ -101,11 +101,17 @@ other servers, set `TEST_DATABASE_URL` (its name must end with `_test`) or `TEST
 
 - **Timetable:** the GTFS feed of [Transport for Ireland](https://www.transportforireland.ie), or
   its copy in the [Mobility Database](https://mobilitydatabase.org/feeds/gtfs/tld-5901).
-- **Live bus times:** the GTFS-Realtime feed of the National Transport Authority (NTA).
+- **Live bus times:** the GTFS-Realtime feed of the
+  [National Transport Authority (NTA)](https://developer.nationaltransport.ie).
 - **Luas stops and forecasts:** the
-  [Luas Forecasting API](https://data.gov.ie/en_GB/dataset/luas-forecasting-api), under CC BY 4.0.
+  [Luas Forecasting API](https://data.gov.ie/en_GB/dataset/luas-forecasting-api) of Transport
+  Infrastructure Ireland (TII).
 - **Map:** [OpenFreeMap](https://openfreemap.org), built from
   [OpenStreetMap](https://www.openstreetmap.org/copyright) data.
+
+The NTA and TII license their data under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The NTA provides it "as is" and is not responsible for any errors or inaccuracies. This is an
+independent project, with no connection to the NTA, TII or the transport operators.
 
 ## License
 

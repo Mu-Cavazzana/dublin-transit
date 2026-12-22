@@ -129,6 +129,17 @@ describe('StopView', () => {
     expect(rows[1]).toHaveTextContent('22:59');
   });
 
+  it('credits the data and links to the details', async () => {
+    fetchMock.mockResolvedValue(Response.json(board(arrivals)));
+    await renderStop();
+
+    expect(screen.getByText(/National Transport Authority/)).toHaveTextContent('“as is”');
+    expect(screen.getByRole('link', { name: 'Credits and privacy' })).toHaveAttribute(
+      'href',
+      '/credits',
+    );
+  });
+
   describe('at a Luas stop', () => {
     const tram = (direction: 'inbound' | 'outbound', headsign: string, minutes: number) =>
       arrival({

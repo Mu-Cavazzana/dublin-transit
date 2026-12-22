@@ -8,6 +8,7 @@ import { type Arrival, arrivalKey, type LuasDirection, type StopArrivals } from 
 import { canBoard, emptyMessage, stillExpected } from '@/lib/arrivals';
 import { DIRECTION_NAMES, formatAge, isNormalService } from '@/lib/format';
 import { ArrivalRow, NextArrival } from './arrival-times';
+import { DataCredits } from './data-credits';
 import { BackIcon } from './icons';
 import { SaveButton } from './save-button';
 import { StopsMap } from './stops-map';
@@ -114,6 +115,10 @@ export function ArrivalsBoard({
             secondsUntil={secondsUntil}
           />
         )}
+
+        <div className="mt-auto pt-3">
+          <DataCredits />
+        </div>
       </div>
     </main>
   );
