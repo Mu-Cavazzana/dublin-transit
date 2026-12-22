@@ -66,6 +66,12 @@ export function serviceDayStart(date: LocalDate, timeZone = DUBLIN_TIME_ZONE): n
   return noonUtc - offsetSeconds(noonUtc, timeZone) - SECONDS_PER_DAY / 2;
 }
 
+/** The service day whose GTFS times count from this instant, or null when there is none. */
+export function serviceDayStartingAt(epochSeconds: number): LocalDate | null {
+  const date = localDateAt(epochSeconds + SECONDS_PER_DAY / 2);
+  return serviceDayStart(date) === epochSeconds ? date : null;
+}
+
 /** The date as stored in a PostgreSQL `date` column by Prisma (midnight UTC). */
 export function toDbDate(date: LocalDate): Date {
   return new Date(Date.UTC(date.year, date.month - 1, date.day));

@@ -183,3 +183,43 @@ model LuasPlatform {
   @@index([luasCode])
   @@map("luas_platforms")
 }
+
+// ---------------------------------------------------------------------------
+// "Time to leave" alerts
+// ---------------------------------------------------------------------------
+
+/// An alert that was not sent yet: it is deleted right after. It has its own copy of what it needs
+/// from the timetable, because the daily import can replace the trip before the bus arrives.
+model Alert {
+  id               String   @id @default(uuid()) @db.Uuid
+  /// The push subscription of the browser: where to send the notification, and the keys that
+  /// encrypt it. The endpoint tells one device from another.
+  endpoint         String
+  p256dh           String
+  auth             String
+  walkMinutes      Int      @map("walk_minutes")
+  tripId           String   @map("trip_id")
+  /// Service day, as YYYYMMDD.
+  serviceDate      String   @map("service_date")
+  stopId           String   @map("stop_id")
+  stopSequence     Int      @map("stop_sequence")
+  stopName         String   @map("stop_name")
+  routeName        String   @map("route_name")
+  headsign         String?
+  scheduledArrival DateTime @map("scheduled_arrival")
+  /// The last delay that the live times gave, for when they stop.
+  delaySeconds     Int?     @map("delay_seconds")
+
+  @@index([endpoint])
+  @@map("alerts")
+}
+
+/// The keys that tell the push services which server sends the notifications (VAPID). There is a
+/// single row. A subscription works only with the keys that it was made with.
+model PushKeys {
+  id         Int    @id @default(1)
+  publicKey  String @map("public_key")
+  privateKey String @map("private_key")
+
+  @@map("push_keys")
+}

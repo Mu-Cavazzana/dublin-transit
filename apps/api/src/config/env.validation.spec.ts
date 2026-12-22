@@ -19,6 +19,7 @@ describe('validateEnv', () => {
       GTFSR_TRIP_UPDATES_URL: 'https://api.nationaltransport.ie/gtfsr/v2/TripUpdates',
       GTFSR_POLL_INTERVAL_SECONDS: 60,
       LUAS_API_URL: 'https://luasforecasts.rpa.ie/xml/get.ashx',
+      PUSH_CONTACT: 'https://github.com/Mu-Cavazzana/dublin-transit',
     });
   });
 
@@ -74,6 +75,17 @@ describe('validateEnv', () => {
     expect(() => validateEnv({ ...validEnv, RATE_LIMIT_PER_MINUTE: '0' })).toThrow(
       /RATE_LIMIT_PER_MINUTE/,
     );
+  });
+
+  it('takes a web or an email address as PUSH_CONTACT', () => {
+    const contact = (value: string) =>
+      validateEnv({ ...validEnv, PUSH_CONTACT: value }).PUSH_CONTACT;
+
+    expect(contact('mailto:me@transit.example')).toBe('mailto:me@transit.example');
+    expect(contact('https://transit.example')).toBe('https://transit.example');
+    // Without "mailto:", Apple refuses every notification.
+    expect(() => contact('me@transit.example')).toThrow(/PUSH_CONTACT/);
+    expect(() => contact('http://localhost')).toThrow(/PUSH_CONTACT/);
   });
 
   it('imports the Dublin operators unless GTFS_OPERATORS says otherwise', () => {

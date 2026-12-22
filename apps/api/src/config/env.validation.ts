@@ -46,6 +46,11 @@ export const envSchema = z.object({
   GTFS_OPERATORS: z.string().default('Dublin Bus,Go-Ahead,Luas').transform(list),
   // Luas forecasting API: the stop list and the next trams per stop. Needs no key.
   LUAS_API_URL: z.url().default('https://luasforecasts.rpa.ie/xml/get.ashx'),
+  // Goes with every notification, so that the push services can reach whoever runs this server:
+  // the address of a site, or an email address after "mailto:".
+  PUSH_CONTACT: z
+    .url({ protocol: /^(https|mailto)$/ })
+    .default('https://github.com/Mu-Cavazzana/dublin-transit'),
 });
 
 export type Env = z.infer<typeof envSchema>;

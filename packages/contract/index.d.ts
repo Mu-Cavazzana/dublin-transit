@@ -1,5 +1,5 @@
 /**
- * What the API answers, as the web app reads it. Types only: there is nothing to build or run.
+ * What the API takes and answers, for the web app. Types only: there is nothing to build or run.
  * Dates are ISO 8601 text in UTC.
  */
 
@@ -84,4 +84,49 @@ export interface StopArrivals {
   /** When the realtime feed or Luas forecast used here was generated, or null when there is none. */
   realtimeUpdatedAt: string | null;
   arrivals: Arrival[];
+}
+
+/** The answer to `GET /alerts/key`. */
+export interface AlertKey {
+  /** The `applicationServerKey` that a browser needs to subscribe to notifications. */
+  publicKey: string;
+}
+
+/** The body of `POST /alerts`: "tell me when to leave for this bus". */
+export interface NewAlert {
+  /** The stop where the rider asked, and the bus, as in the answer to `GET /stops/:id/arrivals`. */
+  stopId: string;
+  tripId: string;
+  scheduledArrival: string;
+  /** How long the rider takes to get to the stop, from 1 to 60. */
+  walkMinutes: number;
+  /** Where to send the notification: what `PushSubscription.toJSON()` gives in the browser. */
+  subscription: { endpoint: string; keys: { p256dh: string; auth: string } };
+}
+
+/** The answer to `POST /alerts`. */
+export interface Alert {
+  /** Cancels the alert. Only the device that asked for it knows this id. */
+  id: string;
+  /** When the bus arrives, and when to leave for it, as known now. Both follow the live times. */
+  expectedArrival: string;
+  leaveAt: string;
+}
+
+/**
+ * The content of a notification, as JSON.
+ * - `leave`: it is time to leave.
+ * - `canceled`: the trip will not run.
+ * - `skipped`: the bus will not stop here.
+ */
+export interface AlertMessage {
+  type: 'leave' | 'canceled' | 'skipped';
+  /** The id of the alert, which is over now. */
+  alertId: string;
+  stop: { id: string; name: string };
+  /** The name of the route, such as 46A. */
+  route: string;
+  headsign: string | null;
+  /** For `canceled` and `skipped`, when the bus was due. */
+  expectedArrival: string;
 }

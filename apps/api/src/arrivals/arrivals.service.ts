@@ -5,16 +5,9 @@ import { lineOf } from '../luas/luas-line';
 import { PrismaService } from '../prisma/prisma.service';
 import type { RealtimeTripUpdate } from '../realtime/gtfs-realtime-decoder';
 import { RealtimeCacheService, type TripRun } from '../realtime/realtime-cache.service';
+import { activeServiceIds } from './active-services';
 import { predictArrival } from './arrival-prediction';
-import {
-  addDays,
-  localDateAt,
-  serviceDayStart,
-  toDbDate,
-  toGtfsDate,
-  weekdayOf,
-  type LocalDate,
-} from './service-day';
+import { addDays, localDateAt, serviceDayStart, toGtfsDate, type LocalDate } from './service-day';
 
 /** How far ahead to look for arrivals. */
 export const LOOKAHEAD_SECONDS = 2 * 3600;
@@ -199,7 +192,7 @@ export class ArrivalsService {
 
   /** Scheduled stops on one service day that fall inside the time window around now. */
   private async scheduledStops(stopIds: string[], date: LocalDate, now: number) {
-    const serviceIds = await this.activeServiceIds(date);
+    const serviceIds = await activeServiceIds(this.prisma, date);
     if (serviceIds.length === 0) {
       return [];
     }
@@ -235,30 +228,5 @@ export class ArrivalsService {
         type: stopTime.trip.route.type,
       },
     }));
-  }
-
-  /** Services that run on a date: calendar.txt, plus or minus the calendar_dates.txt exceptions. */
-  private async activeServiceIds(date: LocalDate): Promise<string[]> {
-    const dbDate = toDbDate(date);
-    const [regular, exceptions] = await Promise.all([
-      this.prisma.calendar.findMany({
-        where: { [weekdayOf(date)]: true, startDate: { lte: dbDate }, endDate: { gte: dbDate } },
-        select: { serviceId: true },
-      }),
-      this.prisma.calendarDate.findMany({
-        where: { date: dbDate },
-        select: { serviceId: true, exceptionType: true },
-      }),
-    ]);
-
-    const services = new Set(regular.map((row) => row.serviceId));
-    for (const { serviceId, exceptionType } of exceptions) {
-      if (exceptionType === 1) {
-        services.add(serviceId);
-      } else if (exceptionType === 2) {
-        services.delete(serviceId);
-      }
-    }
-    return [...services];
   }
 }
