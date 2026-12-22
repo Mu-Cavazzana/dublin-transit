@@ -63,8 +63,8 @@ Then open http://localhost:3001.
       `GET /stops/:id/arrivals`, with unit tests.
 - [x] **v0.3 Web app:** Next.js frontend with stop search, map, favourites and a live countdown.
 - [x] **v0.4 Luas:** next trams per Luas stop from the Luas real-time forecasting API.
-- [ ] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests, a self-hosting
-      guide and a public instance.
+- [ ] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests and a Docker
+      Compose setup that runs the whole app on your own computer or server.
 
 ## Tech stack
 
