@@ -21,6 +21,11 @@ export const envSchema = z.object({
     .transform(list)
     // Browsers send the origin alone, with no path and no slash at the end.
     .pipe(z.array(z.url({ protocol: /^https?$/ }).transform((url) => new URL(url).origin)).min(1)),
+  // Whether the API is behind a proxy that says who the visitor is, in X-Forwarded-For. Without
+  // one, any visitor could send that header.
+  TRUST_PROXY: z.stringbool().default(false),
+  // How many requests each visitor can make.
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   // Optional: without it the realtime worker stays off.

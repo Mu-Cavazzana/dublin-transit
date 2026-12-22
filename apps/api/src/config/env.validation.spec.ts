@@ -12,6 +12,8 @@ describe('validateEnv', () => {
       NODE_ENV: 'development',
       PORT: 3000,
       WEB_ORIGIN: ['http://localhost:3001'],
+      TRUST_PROXY: false,
+      RATE_LIMIT_PER_MINUTE: 300,
       GTFS_STATIC_URL: 'https://www.transportforireland.ie/transitData/Data/GTFS_Realtime.zip',
       GTFS_OPERATORS: ['Dublin Bus', 'Go-Ahead', 'Luas'],
       GTFSR_TRIP_UPDATES_URL: 'https://api.nationaltransport.ie/gtfsr/v2/TripUpdates',
@@ -56,6 +58,22 @@ describe('validateEnv', () => {
         WEB_ORIGIN: 'https://transit.example/, https://Other.example/app',
       }).WEB_ORIGIN,
     ).toEqual(['https://transit.example', 'https://other.example']);
+  });
+
+  it('reads TRUST_PROXY as yes or no', () => {
+    const trustProxy = (value: string) =>
+      validateEnv({ ...validEnv, TRUST_PROXY: value }).TRUST_PROXY;
+
+    expect(trustProxy('true')).toBe(true);
+    // Any text is true in JavaScript, and this one must not be.
+    expect(trustProxy('false')).toBe(false);
+    expect(() => trustProxy('172.18.0.1')).toThrow(/TRUST_PROXY/);
+  });
+
+  it('rejects a request limit that would refuse everyone', () => {
+    expect(() => validateEnv({ ...validEnv, RATE_LIMIT_PER_MINUTE: '0' })).toThrow(
+      /RATE_LIMIT_PER_MINUTE/,
+    );
   });
 
   it('imports the Dublin operators unless GTFS_OPERATORS says otherwise', () => {
