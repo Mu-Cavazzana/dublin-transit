@@ -1,17 +1,20 @@
 # API
 
-The API is read-only and needs no key. In development it runs at `http://localhost:3000`. In your
+The API needs no key and has no accounts. In development it runs at `http://localhost:3000`. In your
 own copy with Docker, it is at `/api` in the address of the web app, such as
 `http://localhost/api/stops`: see [self-hosting.md](self-hosting.md).
 
-| Endpoint                                          | What it returns                 |
-| ------------------------------------------------- | ------------------------------- |
-| [`GET /stops`](#get-stops)                        | Stops, by search or by map area |
-| [`GET /stops/:id/arrivals`](#get-stopsidarrivals) | The next arrivals at a stop     |
-| [`GET /health`](#get-health)                      | Whether everything works        |
+| Endpoint                                          | What it does                                     |
+| ------------------------------------------------- | ------------------------------------------------ |
+| [`GET /stops`](#get-stops)                        | Lists stops, by search or by map area            |
+| [`GET /stops/:id/arrivals`](#get-stopsidarrivals) | Lists the next arrivals at a stop                |
+| [`POST /alerts`](#post-alerts)                    | Asks for a notification when it is time to leave |
+| [`DELETE /alerts/:id`](#delete-alertsid)          | Cancels it                                       |
+| [`GET /alerts/key`](#get-alertskey)               | Gives the key that browsers need to subscribe    |
+| [`GET /health`](#get-health)                      | Says whether everything works                    |
 
-Answers are JSON, and dates are ISO 8601 text in UTC. The TypeScript types of the answers, with a
-note on each field, are in [`packages/contract`](../packages/contract/index.d.ts).
+Answers are JSON, and dates are ISO 8601 text in UTC. The TypeScript types, with a note on each
+field, are in [`packages/contract`](../packages/contract/index.d.ts).
 
 ## GET /stops
 
@@ -178,6 +181,88 @@ forecast instead of the timetable:
   again: for every stop when it could not reach the Luas API, or only for that stop when the Luas
   API answered with an error.
 
+## POST /alerts
+
+Asks for a "time to leave" alert: a notification when it is time to walk to the stop for a bus. The
+server sends it with [Web Push](https://web.dev/articles/push-notifications-overview), so it
+arrives with the app closed. The body is JSON:
+
+```json
+{
+  "stopId": "8220DB000319",
+  "tripId": "5249_1001",
+  "scheduledArrival": "2026-12-17T10:05:00.000Z",
+  "walkMinutes": 5,
+  "subscription": {
+    "endpoint": "https://fcm.googleapis.com/fcm/send/...",
+    "keys": { "p256dh": "...", "auth": "..." }
+  }
+}
+```
+
+| Field              | Description                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| `stopId`           | The stop, as in `GET /stops/:id/arrivals`.                                          |
+| `tripId`           | The bus, from its arrival there.                                                    |
+| `scheduledArrival` | Also from that arrival: the same trip runs on many days.                            |
+| `walkMinutes`      | How long it takes to get to the stop, from 1 to 60.                                 |
+| `subscription`     | Where to send the notification: what `PushSubscription.toJSON()` gives in browsers. |
+
+The answer is `201`, with the time to leave as known now, and the `id` that cancels the alert:
+
+```json
+{
+  "id": "7f1c1f5e-3a0b-4c55-9a55-0f3f6f2f9d10",
+  "expectedArrival": "2026-12-17T10:07:00.000Z",
+  "leaveAt": "2026-12-17T10:02:00.000Z"
+}
+```
+
+How it works:
+
+- The time to leave is the expected arrival minus the walk. The server works it out again every 30
+  seconds and sends the notification up to 30 seconds early rather than late. If the live times
+  stop, it keeps the last known delay.
+- If the bus is canceled, or will not stop there, the notification says so at once.
+- An alert is for one bus on one day, and is deleted as soon as it is sent. Asking again for the
+  same bus replaces the alert, for example to change `walkMinutes`.
+- Each device can have 5 alerts, for buses due in the next two hours. Trams have none yet.
+- The server sends notifications only to the push services of the known browsers: Chrome, Edge,
+  Firefox, Safari and the ones made from them. Otherwise anyone could use it to call other sites.
+- If the push service is down, the server tries again every 30 seconds until the bus is gone.
+
+The service worker of the page receives this, encrypted on the way:
+
+```json
+{
+  "type": "leave",
+  "alertId": "7f1c1f5e-3a0b-4c55-9a55-0f3f6f2f9d10",
+  "stop": { "id": "8220DB000319", "name": "Westmoreland Street" },
+  "route": "46A",
+  "headsign": "Dun Laoghaire",
+  "expectedArrival": "2026-12-17T10:07:00.000Z"
+}
+```
+
+`type` is `leave`, `canceled` or `skipped`.
+
+## DELETE /alerts/:id
+
+Cancels an alert. The answer is `204` with no body, also when the alert is already over.
+
+## GET /alerts/key
+
+Gives the `applicationServerKey` that `PushManager.subscribe()` needs:
+
+```json
+{
+  "publicKey": "BAePo8Ge_Jkg4MB1Te6qoMUD7qCa5nk_5hEcUZcVbAkY-7kxtTAApKevoAGJcELKeHjMXqADYZvXnyuHISFIkBE"
+}
+```
+
+The key is made on the first request and stays the same. Only a server that lost its database has a
+new one, and then browsers have to subscribe again.
+
 ## GET /health
 
 Says whether the API works and whether its data is recent:
@@ -223,11 +308,12 @@ Except for `/health`, errors have a `message` that says what is wrong:
 }
 ```
 
-| Status | When                                               |
-| ------ | -------------------------------------------------- |
-| `400`  | A parameter is missing, repeated or not valid.     |
-| `404`  | The stop does not exist in the imported timetable. |
-| `429`  | Too many requests: see the limit below.            |
+| Status | When                                                                                            |
+| ------ | ----------------------------------------------------------------------------------------------- |
+| `400`  | A parameter or a field is missing, repeated or not valid.                                       |
+| `404`  | The stop, or the bus of an alert, does not exist in the imported timetable.                     |
+| `409`  | An alert makes no sense now: the bus was canceled, it is too late, or the device has 5 already. |
+| `429`  | Too many requests: see the limit below.                                                         |
 
 ## Request limit
 

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AlertsModule } from './alerts/alerts.module';
 import { ArrivalsModule } from './arrivals/arrivals.module';
 import { loadConfig } from './config/config.module';
 import { HealthModule } from './health/health.module';
@@ -16,6 +17,7 @@ import { StopsModule } from './stops/stops.module';
     RealtimeModule,
     StopsModule,
     ArrivalsModule,
+    AlertsModule,
   ],
 })
 export class AppModule {}

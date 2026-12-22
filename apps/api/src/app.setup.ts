@@ -19,7 +19,7 @@ export function configureApp(app: INestApplication): void {
   // The web app runs on another origin, so browsers need CORS to call the API.
   app.enableCors({
     origin: config.get('WEB_ORIGIN', { infer: true }),
-    methods: ['GET'],
+    methods: ['GET', 'POST', 'DELETE'],
   });
   // After CORS, so that the web app can read a refusal.
   app.use(requestLimit(config.get('RATE_LIMIT_PER_MINUTE', { infer: true })));

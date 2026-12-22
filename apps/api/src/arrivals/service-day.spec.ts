@@ -2,6 +2,7 @@ import {
   addDays,
   localDateAt,
   serviceDayStart,
+  serviceDayStartingAt,
   toDbDate,
   toGtfsDate,
   weekdayOf,
@@ -40,6 +41,21 @@ describe('service day helpers', () => {
       expect(serviceDayStart({ year: 2027, month: 3, day: 28 })).toBe(
         epoch('2027-03-27T23:00:00Z'),
       );
+    });
+  });
+
+  describe('serviceDayStartingAt', () => {
+    it.each([
+      ['in winter', { year: 2026, month: 12, day: 17 }],
+      ['in summer', { year: 2026, month: 7, day: 1 }],
+      ['when the clocks go forward', { year: 2027, month: 3, day: 28 }],
+      ['when the clocks go back', { year: 2026, month: 10, day: 25 }],
+    ])('finds the day %s', (_case, date) => {
+      expect(serviceDayStartingAt(serviceDayStart(date))).toEqual(date);
+    });
+
+    it('finds none when no day starts at that time', () => {
+      expect(serviceDayStartingAt(epoch('2026-12-17T00:01:00Z'))).toBeNull();
     });
   });
 
