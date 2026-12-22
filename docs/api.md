@@ -1,7 +1,8 @@
 # API
 
-The API is read-only and needs no key. In development it runs at `http://localhost:3000`; to run
-your own, see [self-hosting.md](self-hosting.md).
+The API is read-only and needs no key. In development it runs at `http://localhost:3000`. In your
+own copy with Docker, it is at `/api` in the address of the web app, such as
+`http://localhost/api/stops`: see [self-hosting.md](self-hosting.md).
 
 | Endpoint                                          | What it returns                   |
 | ------------------------------------------------- | --------------------------------- |
