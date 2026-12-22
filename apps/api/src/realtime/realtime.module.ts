@@ -5,6 +5,6 @@ import { RealtimePollerService } from './realtime-poller.service';
 
 @Module({
   providers: [NtaRealtimeClient, RealtimeCacheService, RealtimePollerService],
-  exports: [RealtimeCacheService],
+  exports: [NtaRealtimeClient, RealtimeCacheService],
 })
 export class RealtimeModule {}

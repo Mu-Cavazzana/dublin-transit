@@ -88,7 +88,15 @@ services:
       postgres:
         condition: service_healthy
 
-  # Downloads and imports the timetable, only when asked:
+  # Imports the timetable the first time, then looks for a new one every day.
+  daily-import:
+    <<: [*api, *service]
+    command: ['node', 'dist/gtfs/daily-import.cli.js']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # Imports the timetable now, only when asked. It can also import a zip: see the guide.
   #   docker compose -f docker-compose.prod.yml run --rm import
   import:
     <<: *api

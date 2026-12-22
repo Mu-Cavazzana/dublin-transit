@@ -4,11 +4,11 @@ The API is read-only and needs no key. In development it runs at `http://localho
 own copy with Docker, it is at `/api` in the address of the web app, such as
 `http://localhost/api/stops`: see [self-hosting.md](self-hosting.md).
 
-| Endpoint                                          | What it returns                   |
-| ------------------------------------------------- | --------------------------------- |
-| [`GET /stops`](#get-stops)                        | Stops, by search or by map area   |
-| [`GET /stops/:id/arrivals`](#get-stopsidarrivals) | The next arrivals at a stop       |
-| [`GET /health`](#get-health)                      | Whether PostgreSQL and Redis work |
+| Endpoint                                          | What it returns                 |
+| ------------------------------------------------- | ------------------------------- |
+| [`GET /stops`](#get-stops)                        | Stops, by search or by map area |
+| [`GET /stops/:id/arrivals`](#get-stopsidarrivals) | The next arrivals at a stop     |
+| [`GET /health`](#get-health)                      | Whether everything works        |
 
 Answers are JSON, and dates are ISO 8601 text in UTC. The TypeScript types of the answers, with a
 note on each field, are in [`packages/contract`](../packages/contract/index.d.ts).
@@ -180,8 +180,36 @@ forecast instead of the timetable:
 
 ## GET /health
 
-Answers `200` when PostgreSQL and Redis both respond, and `503` when one of them does not. The
-body says which one is down.
+Says whether the API works and whether its data is recent:
+
+```json
+{
+  "status": "degraded",
+  "info": {
+    "database": { "status": "up", "responseTime": 3 },
+    "redis": { "status": "up", "responseTime": 2 },
+    "timetable": {
+      "status": "degraded",
+      "message": "The last check for a new timetable was at 2026-12-19T04:30:12.000Z",
+      "responseTime": 5
+    },
+    "realtime": { "status": "up", "updatedAt": "2026-12-22T09:59:30.000Z", "responseTime": 2 }
+  }
+}
+```
+
+| `status`   | HTTP  | Meaning                                                                           |
+| ---------- | ----- | --------------------------------------------------------------------------------- |
+| `ok`       | `200` | Everything works.                                                                 |
+| `degraded` | `200` | The API works with old data. The `message` of `timetable` or `realtime` says why. |
+| `error`    | `503` | PostgreSQL or Redis does not respond. `error` says which one.                     |
+
+- `timetable` warns when nothing was imported yet, when the last check for a new timetable is more
+  than two days old, or when the source had nothing new for more than 30 days. While it is `up`, it
+  has the dates of the import (`importedAt`) and of the last check (`checkedAt`).
+- `realtime` warns when there are no live bus times from the last five minutes. Without
+  `NTA_API_KEY` they are off on purpose, so it stays `up`.
+- The answer also has a `details` field, with `info` and `error` together.
 
 ## Errors
 

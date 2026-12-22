@@ -103,15 +103,22 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # The runner serves the timetable of the tests, at its address on the Docker network.
       - name: Start everything
         run: |
+          mkdir feed && zip -j feed/feed.zip apps/api/test/fixtures/gtfs/*.txt
+          python3 -m http.server 8000 --directory feed &
           cp .env.example .env
+          echo 'GTFS_STATIC_URL=http://172.17.0.1:8000/feed.zip' >> .env
+          echo 'GTFS_OPERATORS=' >> .env
           docker compose up -d --build
 
-      - name: Import the timetable of the tests
+      - name: Wait until the timetable imports itself
         run: |
-          zip -j feed.zip apps/api/test/fixtures/gtfs/*.txt
-          docker compose run --rm -e GTFS_OPERATORS= -v "$PWD/feed.zip:/feed.zip:ro" import /feed.zip
+          timeout 60 sh -c 'until curl -fsS http://localhost/api/health | grep importedAt; do sleep 2; done'
+
+      - name: Import a zip by hand
+        run: docker compose run --rm -v "$PWD/feed/feed.zip:/feed.zip:ro" import /feed.zip
 
       - name: Check that one address serves the web app and the API
         run: |

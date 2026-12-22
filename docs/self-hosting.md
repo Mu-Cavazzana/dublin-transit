@@ -24,11 +24,12 @@ cp .env.example .env
 # 2. Build and start everything (a few minutes the first time)
 docker compose -f docker-compose.prod.yml up -d --build
 
-# 3. Download and import the timetable (about a minute)
-docker compose -f docker-compose.prod.yml run --rm import
+# 3. Follow the import of the timetable, until it says "Done" (about two minutes). Ctrl+C leaves
+docker compose -f docker-compose.prod.yml logs -f daily-import
 ```
 
-Then open http://localhost.
+Then open http://localhost. If the import fails with `403 Forbidden`, set `GTFS_STATIC_URL` as
+described below and run step 2 again.
 
 Settings to change in `.env` before step 2:
 
@@ -50,7 +51,8 @@ Settings to change in `.env` before step 2:
 | `api`               | The API, which also asks the NTA for live times                             |
 | `postgres`, `redis` | The timetable and the live times. Only the other containers can reach them  |
 | `migrate`           | Updates the database tables each time you run `up`, then stops              |
-| `import`            | Imports the timetable, only when you run it                                 |
+| `daily-import`      | Imports the timetable at the first start, then looks for a new one each day |
+| `import`            | Imports the timetable now, only when you run it                             |
 
 They start again by themselves after the computer restarts, as soon as Docker starts. These
 commands show how they are and stop them:
@@ -97,22 +99,30 @@ feed, checks for a new version every day and needs no account. To use it, set th
 GTFS_STATIC_URL=https://storage.googleapis.com/mobilitydata-datasets-prod/tld-5901/latest.zip
 ```
 
-You can also import a zip you already have:
+### How it stays up to date
 
-```bash
-docker compose -f docker-compose.prod.yml run --rm -v ./GTFS_Realtime.zip:/feed.zip import /feed.zip
-```
+Live times match only the timetable that is in use now, so with an old one buses go back to showing
+scheduled times. The `daily-import` service takes care of that:
 
-### Keep it up to date
+- It looks for a new timetable every day at 4:30 in Dublin. If the computer was off at that time,
+  it does so when Docker starts.
+- It downloads and imports the file only when there is a new one, and updates the Luas stops every
+  day. The app keeps working during the import.
+- If something fails, it tries again after 5 minutes, then waits longer each time, up to 4 hours.
+- [`GET /health`](api.md#get-health) warns when the last check is more than two days old. The
+  reason is in `docker compose -f docker-compose.prod.yml logs daily-import`.
 
-Run the import again from time to time, for example once a week:
+To import the timetable now, whether or not there is a new one:
 
 ```bash
 docker compose -f docker-compose.prod.yml run --rm import
 ```
 
-Live times match only the timetable that is in use now, so with an old one buses go back to showing
-scheduled times. The API keeps answering during the import.
+You can also import a zip you already have. The next daily import replaces it:
+
+```bash
+docker compose -f docker-compose.prod.yml run --rm -v ./GTFS_Realtime.zip:/feed.zip import /feed.zip
+```
 
 ### Choose the operators
 
@@ -124,6 +134,8 @@ operator, about 10 million stop times:
 ```bash
 GTFS_OPERATORS=
 ```
+
+Then run the `up` command again. The import with the new operators starts within a minute.
 
 ### How the import works
 
@@ -138,7 +150,8 @@ GTFS_OPERATORS=
   and row counts.
 - GTFS times past midnight (such as `25:10:00`) are stored as seconds after the start of the
   service day.
-- At the end it updates the Luas stops. If the Luas API is down, it keeps the ones it already has.
+- At the end it updates the Luas stops. If the Luas API is down, it keeps the ones it already has
+  and tries again the next day.
 
 ### Luas stops
 
@@ -217,6 +230,8 @@ npm run gtfs:import -w apps/api
 npm run start:dev -w apps/api
 npm run dev -w apps/web
 ```
+
+Nothing imports the timetable every day here, so repeat step 4 from time to time.
 
 The web app is at http://localhost:3001 and the API at http://localhost:3000. If the setup above is
 also running, leave `NTA_API_KEY` empty in one of the two, or use another key.
