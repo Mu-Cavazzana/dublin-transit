@@ -1,0 +1,133 @@
+# Runs the whole app, on your own computer or on a server: see docs/self-hosting.md.
+# For development, docker-compose.yml runs only PostgreSQL and Redis.
+#
+#   docker compose -f docker-compose.prod.yml up -d --build
+
+# Its own name, so its containers and data stay apart from the ones for development.
+name: dublin-transit-prod
+
+# For what stays running. "restart" also starts it again after the computer restarts.
+x-service: &service
+  restart: unless-stopped
+  # Without a limit, Docker keeps the logs until the disk is full.
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: '3'
+
+# The API image also has the migrations and the import. Only the api service builds it.
+x-api: &api
+  image: dublin-transit-api
+  pull_policy: never
+  init: true
+  logging: *logging
+  env_file: .env
+  # These replace the values that .env has for development.
+  environment:
+    NODE_ENV: production
+    PORT: 3000
+    DATABASE_URL: postgresql://${POSTGRES_USER:-dublin}:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/${POSTGRES_DB:-dublin_transit}?schema=public
+    REDIS_URL: redis://redis:6379
+
+services:
+  caddy:
+    <<: *service
+    image: caddy:2-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    ports:
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
+      - '${HTTPS_PORT:-443}:443/udp'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The HTTPS certificates
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+
+  web:
+    <<: *service
+    image: dublin-transit-web
+    build:
+      context: .
+      target: web
+    init: true
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:3001/']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  api:
+    <<: [*api, *service]
+    build:
+      context: .
+      target: api
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:3000/health']
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Updates the database tables, then stops.
+  migrate:
+    <<: *api
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Downloads and imports the timetable, only when asked:
+  #   docker compose -f docker-compose.prod.yml run --rm import
+  import:
+    <<: *api
+    profiles: [import]
+    entrypoint: ['node', 'dist/gtfs/import-gtfs.cli.js']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # PostgreSQL and Redis open no port: only the other containers reach them.
+  postgres:
+    <<: *service
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-dublin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-dublin_transit}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # With -h: while PostgreSQL creates the database, it answers only on its local socket.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    <<: *service
+    image: redis:8-alpine
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:
+  redis-data:
