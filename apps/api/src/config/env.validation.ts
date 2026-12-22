@@ -27,8 +27,12 @@ export const envSchema = z.object({
   NTA_API_KEY: z.string().optional(),
   // NTA GTFS-Realtime TripUpdates feed (protocol buffer).
   GTFSR_TRIP_UPDATES_URL: z.url().default('https://api.nationaltransport.ie/gtfsr/v2/TripUpdates'),
-  // How often the realtime worker polls the feed.
-  GTFSR_POLL_INTERVAL_SECONDS: z.coerce.number().int().min(10).default(60),
+  // How long the realtime worker waits between two calls.
+  GTFSR_POLL_INTERVAL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(60, 'The NTA allows one request every 60 seconds, so use 60 or more')
+    .default(60),
   // Static timetable that matches the NTA GTFS-Realtime feed.
   GTFS_STATIC_URL: z
     .url()

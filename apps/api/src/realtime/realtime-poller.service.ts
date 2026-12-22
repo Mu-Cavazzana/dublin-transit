@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.validation';
+import { NtaRateLimitService } from './nta-rate-limit.service';
 import { NtaRealtimeClient } from './nta-realtime.client';
 import { RealtimeCacheService } from './realtime-cache.service';
 
@@ -17,11 +18,12 @@ import { RealtimeCacheService } from './realtime-cache.service';
 export class RealtimePollerService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(RealtimePollerService.name);
   private timer: NodeJS.Timeout | undefined;
-  private running = false;
+  private stopped = false;
 
   constructor(
     private readonly config: ConfigService<Env, true>,
     private readonly client: NtaRealtimeClient,
+    private readonly rateLimit: NtaRateLimitService,
     private readonly cache: RealtimeCacheService,
   ) {}
 
@@ -34,51 +36,47 @@ export class RealtimePollerService implements OnApplicationBootstrap, OnApplicat
       return;
     }
     const intervalSeconds = this.config.get('GTFSR_POLL_INTERVAL_SECONDS', { infer: true });
-    this.start(intervalSeconds * 1000);
     this.logger.log(`Polling GTFS-Realtime every ${intervalSeconds}s`);
+    void this.run(intervalSeconds * 1000);
   }
 
   onApplicationShutdown(): void {
-    this.stop();
-  }
-
-  /** Polls once now, then on every interval. */
-  start(intervalMs: number): void {
-    this.stop();
-    void this.poll();
-    this.timer = setInterval(() => void this.poll(), intervalMs);
-  }
-
-  stop(): void {
-    clearInterval(this.timer);
-    this.timer = undefined;
+    this.stopped = true;
+    clearTimeout(this.timer);
   }
 
   /**
-   * Fetches the feed and caches it. Errors are logged, never thrown, so one failed
-   * poll does not stop the next ones. Returns false when the poll was skipped or failed.
+   * Polls now, or as soon as the NTA allows it, then again after every interval. The interval
+   * counts from the end of a poll, so a slow response never overlaps with the next one.
    */
-  async poll(): Promise<boolean> {
-    // A slow response must not overlap with the next poll.
-    if (this.running) {
-      this.logger.warn('Previous poll is still running: skipping this one');
-      return false;
+  private async run(intervalMs: number): Promise<void> {
+    const waitMs = await this.poll();
+    if (!this.stopped) {
+      this.timer = setTimeout(() => void this.run(intervalMs), waitMs || intervalMs);
     }
-    this.running = true;
+  }
+
+  /**
+   * Fetches the feed and caches it. Errors are logged, never thrown, so one failed poll does not
+   * stop the next ones. Returns 0, or how many milliseconds are left until the NTA allows a call.
+   */
+  private async poll(): Promise<number> {
     try {
+      const waitMs = await this.rateLimit.claim();
+      if (waitMs > 0) {
+        this.logger.debug(`The NTA allows the next call in ${Math.ceil(waitMs / 1000)}s`);
+        return waitMs;
+      }
       const feed = await this.client.fetchTripUpdates();
-      if (!(await this.cache.saveFeed(feed))) {
+      if (await this.cache.saveFeed(feed)) {
+        this.logger.debug(`Cached ${feed.tripUpdates.length} trip updates`);
+      } else {
         const generatedAt = new Date(feed.timestamp * 1000).toISOString();
         this.logger.warn(`Ignored an old GTFS-Realtime feed, generated at ${generatedAt}`);
-        return false;
       }
-      this.logger.debug(`Cached ${feed.tripUpdates.length} trip updates`);
-      return true;
     } catch (error) {
       this.logger.error(`GTFS-Realtime poll failed: ${(error as Error).message}`);
-      return false;
-    } finally {
-      this.running = false;
     }
+    return 0;
   }
 }

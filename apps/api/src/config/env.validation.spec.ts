@@ -34,10 +34,12 @@ describe('validateEnv', () => {
     );
   });
 
-  it('rejects a poll interval under 10 seconds', () => {
-    expect(() => validateEnv({ ...validEnv, GTFSR_POLL_INTERVAL_SECONDS: '5' })).toThrow(
-      /GTFSR_POLL_INTERVAL_SECONDS/,
-    );
+  it('rejects a poll interval that breaks the limit of the NTA, and says why', () => {
+    const poll = (seconds: string) =>
+      validateEnv({ ...validEnv, GTFSR_POLL_INTERVAL_SECONDS: seconds });
+
+    expect(() => poll('59')).toThrow(/one request every 60 seconds[^]*GTFSR_POLL_INTERVAL_SECONDS/);
+    expect(poll('60').GTFSR_POLL_INTERVAL_SECONDS).toBe(60);
   });
 
   it('splits WEB_ORIGIN into a list of origins', () => {
