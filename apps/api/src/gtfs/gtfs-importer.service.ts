@@ -2,9 +2,10 @@ import { pipeline } from 'node:stream/promises';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.validation';
-import type { GtfsImportStatus } from '../generated/prisma/client';
+import type { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { toCopyLine } from './copy-text';
+import type { FileVersion } from './download';
 import { FeedIds } from './feed-ids';
 import { GTFS_FILES, type GtfsFile } from './gtfs-files';
 import { GtfsParseError, type GtfsRow } from './gtfs-parsers';
@@ -51,12 +52,13 @@ export class GtfsImporterService {
    * the end, in one step. If anything fails before that, the current one stays as it is.
    *
    * With `operators`, it only imports the agencies whose name contains one of them, and the
-   * stops they serve.
+   * stops they serve. `version` is stored with the run, to look for a newer file later.
    */
   async importZip(
     zipPath: string,
     source = zipPath,
     operators: string[] = [],
+    version?: FileVersion,
   ): Promise<ImportResult> {
     const staging = await StagingTimetable.open(
       this.config.get('DATABASE_URL', { infer: true }),
@@ -64,17 +66,28 @@ export class GtfsImporterService {
     );
     try {
       await this.closeDeadRuns();
-      const run = await this.prisma.gtfsImport.create({ data: { source } });
+      const run = await this.prisma.gtfsImport.create({
+        data: {
+          source,
+          operators,
+          etag: version?.etag,
+          lastModified: version?.lastModified,
+        },
+      });
       const result: ImportResult = {};
       try {
         await this.load(zipPath, staging, operators, result);
         await staging.swap();
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        await this.finishRun(run.id, 'FAILED', result, message);
+        await this.finishRun(run.id, { status: 'FAILED', rowCounts: result, error: message });
         throw error;
       }
-      await this.finishRun(run.id, 'SUCCEEDED', result);
+      await this.finishRun(run.id, {
+        status: 'SUCCEEDED',
+        rowCounts: result,
+        checkedAt: run.startedAt,
+      });
       return result;
     } finally {
       await staging.close();
@@ -289,15 +302,10 @@ export class GtfsImporterService {
     });
   }
 
-  private async finishRun(
-    id: number,
-    status: GtfsImportStatus,
-    rowCounts: ImportResult,
-    error?: string,
-  ): Promise<void> {
+  private async finishRun(id: number, data: Prisma.GtfsImportUpdateInput): Promise<void> {
     await this.prisma.gtfsImport.update({
       where: { id },
-      data: { status, finishedAt: new Date(), rowCounts, error },
+      data: { ...data, finishedAt: new Date() },
     });
   }
 }

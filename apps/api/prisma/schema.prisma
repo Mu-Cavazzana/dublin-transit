@@ -127,14 +127,22 @@ enum GtfsImportStatus {
 
 /// One row per run of the static GTFS importer.
 model GtfsImport {
-  id         Int              @id @default(autoincrement())
-  source     String
-  status     GtfsImportStatus @default(RUNNING)
-  startedAt  DateTime         @default(now()) @map("started_at")
-  finishedAt DateTime?        @map("finished_at")
+  id           Int              @id @default(autoincrement())
+  source       String
+  /// The GTFS_OPERATORS of the run. Empty means every operator.
+  operators    String[]         @default([])
+  status       GtfsImportStatus @default(RUNNING)
+  startedAt    DateTime         @default(now()) @map("started_at")
+  finishedAt   DateTime?        @map("finished_at")
   /// Rows imported per GTFS file, e.g. { "stops.txt": 4500 }
-  rowCounts  Json?            @map("row_counts")
-  error      String?
+  rowCounts    Json?            @map("row_counts")
+  error        String?
+  /// The version of the file, from the headers of the download, to ask later for a newer one.
+  etag         String?
+  lastModified String?          @map("last_modified")
+  /// The last time the source had nothing newer than this timetable. A migration that needs the
+  /// timetable imported again can set it to null: the daily import then does so.
+  checkedAt    DateTime?        @map("checked_at")
 
   @@map("gtfs_imports")
 }

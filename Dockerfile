@@ -32,8 +32,6 @@ ENV NODE_ENV=production
 RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev -w apps/api
 COPY --from=build-api /app/apps/api/dist apps/api/dist
 WORKDIR /app/apps/api
-# The import downloads the timetable here.
-RUN mkdir data && chown node:node data
 USER node
 EXPOSE 3000
 CMD ["node", "dist/main.js"]
