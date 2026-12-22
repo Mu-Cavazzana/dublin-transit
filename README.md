@@ -16,9 +16,8 @@ counting down and save your favourite stops. A "time to leave" alert comes in v1
 - **Luas:** the trams in each direction, with the line's service message.
 - **Saved stops:** kept on your device, with no account.
 
-It is free to run and use: the code is open, the data is free, and the NTA API key stays on the
-server, so users never need one. Journey planning, fares, Irish Rail and user accounts are out of
-scope for v1.0.
+The code is open and the data is free. The NTA API key stays on the server, so users never need
+one. Journey planning, fares, Irish Rail and user accounts are out of scope for v1.0.
 
 ## Quick start
 
@@ -65,7 +64,7 @@ Then open http://localhost:3001.
 - [x] **v0.3 Web app:** Next.js frontend with stop search, map, favourites and a live countdown.
 - [x] **v0.4 Luas:** next trams per Luas stop from the Luas real-time forecasting API.
 - [ ] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests, a self-hosting
-      guide and a free public instance.
+      guide and a public instance.
 
 ## Tech stack
 
