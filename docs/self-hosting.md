@@ -64,8 +64,21 @@ docker compose -f docker-compose.prod.yml down
 ### Open it from another device
 
 On your network, use the computer's address, such as `http://192.168.1.20`. There is nothing to
-change. Browsers share the location only with `localhost` or HTTPS sites, so **Nearby** does not
-work this way.
+change. Browsers keep some features for `localhost` and HTTPS sites. This way **Nearby** does not
+work, and the app cannot be installed or open without a connection.
+
+### Install the app
+
+At http://localhost on this computer, or on any device at the address of
+[a server with HTTPS](#put-it-on-a-server):
+
+- **Chrome or Edge on a computer:** click the install icon in the address bar.
+- **Android:** in Chrome, open the menu and tap **Install** or **Add to home screen**.
+- **iPhone:** in Safari, tap **Share**, then **Add to Home Screen**. The app does not see what you
+  saved in Safari, so save your stops again in it.
+
+When the app cannot reach the server, it shows the last known times of the saved stops, and goes
+back to normal by itself.
 
 ## Put it on a server
 
