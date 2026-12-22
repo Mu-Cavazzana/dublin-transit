@@ -2,9 +2,6 @@
 
 How to run your own copy, on your computer or on a server, and keep it up to date.
 
-> **Not ready for a public site yet.** The app still has no request limit, which comes before v1.0.
-> Until then, keep your copy on your own computer or a private network.
-
 ## What you need
 
 - Docker with Docker Compose
@@ -84,6 +81,25 @@ and sends HTTP visitors to HTTPS.
 
 If the server runs nothing else from this folder, also add
 `COMPOSE_FILE=docker-compose.prod.yml` to `.env`. Then `docker compose` needs no `-f` option.
+
+### Limits and security
+
+The app protects itself with no setup:
+
+- **Request limit.** Each visitor can make 300 requests to the API per minute. An open page makes
+  one every 30 seconds for each stop on it, so that is enough for many people behind one address,
+  as on a mobile network. To change it, set `RATE_LIMIT_PER_MINUTE` in `.env`.
+- **Security headers.** Browsers only load the app's own code, only contact its server and the map,
+  and do not show the app inside other sites. With HTTPS, they also stop using HTTP.
+
+The limit goes by the address that reaches Caddy, which is not always the one of the visitor. In
+these cases everyone shares one limit, so raise it if many people use your copy:
+
+- **Docker Desktop**, on Windows and macOS, hides the address of every visitor.
+- **Another proxy in front of Caddy**, such as Cloudflare, puts its own address in their place.
+- **IPv6 on a server.** Docker on Linux hides these addresses too, unless you turn on
+  [IPv6 in Docker](https://docs.docker.com/engine/daemon/ipv6/). It is simpler to point your domain
+  only to the IPv4 address of the server, with no `AAAA` record.
 
 ## The timetable
 
@@ -191,6 +207,7 @@ Everything reads `.env` in the root folder. After a change, run the `up` command
 | `HTTP_PORT`, `HTTPS_PORT`      | `80`, `443`                    | The ports of the app on your computer. A server needs the defaults to get a certificate. |
 | `POSTGRES_PASSWORD`            | required                       | The password of the database.                                                            |
 | `POSTGRES_USER`, `POSTGRES_DB` | see `.env.example`             | The user and the name of the database.                                                   |
+| `RATE_LIMIT_PER_MINUTE`        | `300`                          | How many requests each visitor can make to the API in a minute.                          |
 | `NTA_API_KEY`                  | none                           | Turns on live bus times.                                                                 |
 | `GTFSR_POLL_INTERVAL_SECONDS`  | `60`                           | The wait between two requests to the NTA. It cannot be less than 60.                     |
 | `GTFSR_TRIP_UPDATES_URL`       | the NTA feed                   | Where live bus times come from.                                                          |
@@ -210,6 +227,7 @@ them as they are:
 | `REDIS_URL`                   | required                | The Redis connection. If you change `REDIS_PORT`, change it to match.               |
 | `PORT`                        | `3000`                  | The port of the API.                                                                |
 | `WEB_ORIGIN`                  | `http://localhost:3001` | The addresses of the web app that can call the API, separated by commas.            |
+| `TRUST_PROXY`                 | `false`                 | Whether a proxy in front of the API says who the visitor is, as Caddy does.         |
 | `POSTGRES_PORT`, `REDIS_PORT` | `5432`, `6379`          | The ports of PostgreSQL and Redis on your computer.                                 |
 
 ## Update to a new version
