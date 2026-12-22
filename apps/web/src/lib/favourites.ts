@@ -1,3 +1,5 @@
+import { forgetLastArrivals } from './last-arrivals';
+
 /**
  * Saved stops, kept in this browser's localStorage. There are no accounts: favourites stay on
  * the device they were saved on.
@@ -84,6 +86,7 @@ export function saveFavourite(stop: FavouriteStop): void {
 
 export function removeFavourite(id: string): void {
   write(readFavourites().filter((stop) => stop.id !== id));
+  forgetLastArrivals(id);
 }
 
 /** Calls `onChange` when favourites change in this tab or another one. */

@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REFRESH_MS } from '@/hooks/use-stop-arrivals';
 import { REQUEST_TIMEOUT_MS, type Arrival, type StopArrivals, type StopSummary } from '@/lib/api';
-import { readFavourites } from '@/lib/favourites';
+import { readFavourites, removeFavourite, saveFavourite } from '@/lib/favourites';
 import { StopView } from './stop-view';
 
 // MapLibre needs WebGL, which jsdom does not have. The stand-in keeps the stops it was given.
@@ -404,6 +404,69 @@ describe('StopView', () => {
     });
 
     expect(screen.getByRole('heading', { name: 'Westmoreland Street' })).toBeInTheDocument();
+  });
+
+  describe('without a connection from the start', () => {
+    const offline = new TypeError('Failed to fetch');
+
+    /** Opens the stop once with a connection, and again later without one. */
+    async function openTwice(minutesLater: number, secondAnswer: () => Promise<Response>) {
+      fetchMock.mockResolvedValueOnce(Response.json(board(arrivals)));
+      await renderStop();
+      cleanup();
+      vi.setSystemTime(NOW.getTime() + minutesLater * 60_000);
+      fetchMock.mockImplementation(secondAnswer);
+      await renderStop();
+    }
+
+    it('shows the last arrivals of a saved stop', async () => {
+      saveFavourite(board([]).stop);
+      await openTwice(5, () => Promise.reject(offline));
+
+      expect(screen.getByText('Offline · updated 5 min ago')).toBeInTheDocument();
+      // The 46A left after four minutes, so the 145 in eleven is now the next one.
+      expect(screen.getByRole('region', { name: /Next: 145 to Heuston/ })).toHaveTextContent(
+        '6:00',
+      );
+      expect(screen.queryByText(/Live/)).not.toBeInTheDocument();
+    });
+
+    it('replaces them as soon as the connection is back', async () => {
+      saveFavourite(board([]).stop);
+      await openTwice(5, () => Promise.reject(offline));
+      fetchMock.mockImplementation(() => Promise.resolve(Response.json(board(arrivals))));
+
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+
+      expect(screen.getByText('Updated 0 s ago')).toBeInTheDocument();
+    });
+
+    it('keeps nothing about a stop that is not saved', async () => {
+      await openTwice(5, () => Promise.reject(offline));
+
+      expect(screen.getByRole('heading', { name: 'Could not load arrivals' })).toBeInTheDocument();
+      expect(localStorage).toHaveLength(0);
+    });
+
+    it('stops keeping them once the stop is removed', async () => {
+      saveFavourite(board([]).stop);
+      fetchMock.mockImplementation(() => Promise.resolve(Response.json(board(arrivals))));
+      await renderStop();
+
+      removeFavourite('8220DB000319');
+      await wait(REFRESH_MS);
+
+      expect(Object.keys(localStorage)).toEqual(['dublin-transit:favourites']);
+    });
+
+    it('does not show them for a stop that no longer exists', async () => {
+      saveFavourite(board([]).stop);
+      await openTwice(5, () => Promise.resolve(new Response('{}', { status: 404 })));
+
+      expect(screen.getByRole('heading', { name: 'Stop not found' })).toBeInTheDocument();
+    });
   });
 
   it('shows the clock time for arrivals an hour or more away', async () => {

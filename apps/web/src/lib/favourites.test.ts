@@ -7,6 +7,7 @@ import {
   STORAGE_KEY,
   subscribeFavourites,
 } from './favourites';
+import { keepLastArrivals, readLastArrivals, type LastArrivals } from './last-arrivals';
 
 const westmoreland = {
   id: '8220DB000319',
@@ -55,6 +56,18 @@ describe('favourites', () => {
 
     expect(readFavourites()).toEqual([heuston]);
     expect(isSaved(westmoreland.id)).toBe(false);
+  });
+
+  it('forgets the last arrivals of a stop that is removed', () => {
+    const last = { data: { arrivals: [] }, receivedAt: 0, clockOffsetMs: 0 };
+    for (const { id } of [westmoreland, heuston]) {
+      keepLastArrivals(id, last as unknown as LastArrivals);
+    }
+
+    removeFavourite(westmoreland.id);
+
+    expect(readLastArrivals(westmoreland.id)).toBeNull();
+    expect(readLastArrivals(heuston.id)).toEqual(last);
   });
 
   it('returns the same array until the favourites change', () => {
