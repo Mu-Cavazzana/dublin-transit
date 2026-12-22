@@ -122,4 +122,35 @@ describe('configureApp', () => {
       expect(response.headers['access-control-allow-origin']).toBe('http://localhost:3001');
     });
   });
+
+  describe('security headers', () => {
+    it.each([
+      ['an answer', '/ping', 200],
+      ['an error', '/nothing-here', 404],
+    ])('keep browsers from treating %s as a page', async (_case, path, status) => {
+      await startApp();
+
+      const { headers } = await visit('192.0.2.1', path).expect(status);
+
+      expect(headers['x-content-type-options']).toBe('nosniff');
+      expect(headers['content-security-policy']).toBe("default-src 'none'; frame-ancestors 'none'");
+    });
+
+    it('are on a refusal too', async () => {
+      await startApp({ RATE_LIMIT_PER_MINUTE: 1 });
+      await visit('192.0.2.1').expect(200);
+
+      const { headers } = await visit('192.0.2.1').expect(429);
+
+      expect(headers['x-content-type-options']).toBe('nosniff');
+    });
+
+    it('do not name the software of the server', async () => {
+      await startApp();
+
+      const { headers } = await visit('192.0.2.1').expect(200);
+
+      expect(headers).not.toHaveProperty('x-powered-by');
+    });
+  });
 });

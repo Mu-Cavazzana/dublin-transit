@@ -1,6 +1,6 @@
 import { HttpStatus, type INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { Express } from 'express';
+import type { Express, NextFunction, Request, Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import type { Env } from './config/env.validation';
 
@@ -10,10 +10,12 @@ export function configureApp(app: INestApplication): void {
   const express = app.getHttpAdapter().getInstance() as Express;
 
   app.enableShutdownHooks();
+  express.disable('x-powered-by');
   // One proxy: the address of the visitor is the last one in X-Forwarded-For, the one that the
   // proxy saw. The ones before it are only what the visitor says.
   express.set('trust proxy', config.get('TRUST_PROXY', { infer: true }) ? 1 : false);
 
+  app.use(securityHeaders);
   // The web app runs on another origin, so browsers need CORS to call the API.
   app.enableCors({
     origin: config.get('WEB_ORIGIN', { infer: true }),
@@ -21,6 +23,13 @@ export function configureApp(app: INestApplication): void {
   });
   // After CORS, so that the web app can read a refusal.
   app.use(requestLimit(config.get('RATE_LIMIT_PER_MINUTE', { infer: true })));
+}
+
+/** The API answers only JSON, so a browser never has to run or frame anything from it. */
+function securityHeaders(_request: Request, response: Response, next: NextFunction): void {
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  response.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  next();
 }
 
 /**
