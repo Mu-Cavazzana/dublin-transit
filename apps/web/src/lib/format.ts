@@ -70,10 +70,14 @@ export function describeStatus(
   }
 }
 
-/** "12 s ago", "3 min ago". */
+/** "12 s ago", "3 min ago", "5 h ago", "2 days ago". */
 export function formatAge(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));
-  return whole < 60 ? `${whole} s ago` : `${Math.floor(whole / 60)} min ago`;
+  if (whole < 60) return `${whole} s ago`;
+  const minutes = Math.floor(whole / 60);
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours} h ago` : `${Math.floor(hours / 24)} days ago`;
 }
 
 export const LUAS_LINE_NAMES: Record<LuasLine, string> = { red: 'Red', green: 'Green' };

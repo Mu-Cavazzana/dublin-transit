@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, getArrivals, type StopArrivals } from '@/lib/api';
+import { ApiError, getArrivals } from '@/lib/api';
+import { isSaved } from '@/lib/favourites';
+import { keepLastArrivals, readLastArrivals, type LastArrivals } from '@/lib/last-arrivals';
 
 /** How often to ask the API for fresh arrivals while the page is visible. */
 export const REFRESH_MS = 30_000;
@@ -10,20 +12,16 @@ export type ArrivalsState =
   | { status: 'loading' }
   | { status: 'not-found' }
   | { status: 'error' }
-  | {
+  | ({
       status: 'ready';
-      data: StopArrivals;
-      /** When the data arrived, in epoch milliseconds. */
-      receivedAt: number;
-      /** Server clock minus this device's clock, so countdowns match the API. */
-      clockOffsetMs: number;
       /** True when the last refresh failed and older data is shown. */
       stale: boolean;
-    };
+    } & LastArrivals);
 
 /**
  * Loads the arrivals of a stop and refreshes them every 30 seconds while the page is visible,
- * and straight away when the page becomes visible again or the connection comes back.
+ * and straight away when the page becomes visible again or the connection comes back. Without a
+ * connection, a saved stop starts with the last arrivals that this device got.
  */
 export function useStopArrivals(stopId: string): { state: ArrivalsState; retry: () => void } {
   const [state, setState] = useState<ArrivalsState>({ status: 'loading' });
@@ -50,7 +48,11 @@ export function useStopArrivals(stopId: string): { state: ArrivalsState; retry: 
         const receivedAt = Date.now();
         // The server's clock read the time about halfway through the request.
         const clockOffsetMs = Date.parse(data.generatedAt) - (sentAt + receivedAt) / 2;
-        setState({ status: 'ready', data, receivedAt, clockOffsetMs, stale: false });
+        const last: LastArrivals = { data, receivedAt, clockOffsetMs };
+        setState({ status: 'ready', ...last, stale: false });
+        if (isSaved(stopId)) {
+          keepLastArrivals(stopId, last);
+        }
       } catch (error) {
         if (current.signal.aborted) {
           return;
@@ -58,11 +60,12 @@ export function useStopArrivals(stopId: string): { state: ArrivalsState; retry: 
         // A stop can also be missing for a moment, while the API loads a new timetable: keep
         // what is on the page and keep asking.
         const missing = error instanceof ApiError && error.status === 404;
-        setState((previous) =>
-          previous.status === 'ready'
-            ? { ...previous, stale: true }
-            : { status: missing ? 'not-found' : 'error' },
-        );
+        const last = missing ? null : readLastArrivals(stopId);
+        setState((previous) => {
+          if (previous.status === 'ready') return { ...previous, stale: true };
+          if (last) return { status: 'ready', ...last, stale: true };
+          return { status: missing ? 'not-found' : 'error' };
+        });
       }
       schedule();
     };

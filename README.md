@@ -12,9 +12,11 @@ counting down and save your favourite stops. A "time to leave" alert comes in v1
 
 - **Map and search:** find a stop on the map, near you, or by its name or number.
 - **Live arrivals:** the next buses and trams, with a countdown that refreshes every 30 seconds.
-  Without live data it shows the timetable, and without a connection the last known times.
+  Without live data it shows the timetable.
 - **Luas:** the trams in each direction, with the line's service message.
 - **Saved stops:** kept on your device, with no account.
+- **Installable:** on a phone or computer it opens like any other app. Without a connection it shows
+  the last known times of your saved stops.
 
 The code is open and the data is free. The NTA API key stays on the server, so users never need
 one. Journey planning, fares, Irish Rail and user accounts are out of scope for v1.0.

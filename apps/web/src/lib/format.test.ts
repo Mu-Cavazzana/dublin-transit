@@ -85,6 +85,9 @@ describe('formatAge', () => {
   it.each([
     [12, '12 s ago'],
     [185, '3 min ago'],
+    [3_600, '1 h ago'],
+    [47 * 3_600, '47 h ago'],
+    [50 * 3_600, '2 days ago'],
   ])('%p s → %s', (seconds, expected) => {
     expect(formatAge(seconds)).toBe(expected);
   });

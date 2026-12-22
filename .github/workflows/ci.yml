@@ -125,6 +125,15 @@ jobs:
           curl --fail --silent --show-error http://localhost | grep '<title>Dublin Transit</title>'
           curl --fail --silent --show-error 'http://localhost/api/stops?q=trinity' | grep '"code":"271"'
 
+      # Browsers refuse a service worker that is under /_next to look after the whole app, unless
+      # this header allows it.
+      - name: Check that the app can be installed
+        run: |
+          curl -fsS http://localhost/manifest.webmanifest | grep '"start_url":"/"'
+          curl -fsS http://localhost/offline | grep '<title>No connection'
+          curl -fsS -o /dev/null -D - http://localhost/_next/static/service-worker/sw.js |
+            grep -i '^service-worker-allowed: /'
+
       - name: Check the security headers
         run: |
           curl -fsS -o /dev/null -D - http://localhost | grep -i '^content-security-policy:'
