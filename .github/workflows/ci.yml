@@ -125,6 +125,21 @@ jobs:
           curl --fail --silent --show-error http://localhost | grep '<title>Dublin Transit</title>'
           curl --fail --silent --show-error 'http://localhost/api/stops?q=trinity' | grep '"code":"271"'
 
+      # A request with a body, all the way to the database: no such bus.
+      - name: Check that the alerts are ready
+        run: |
+          curl -fsS http://localhost/api/alerts/key | grep publicKey
+          curl -sS http://localhost/api/alerts -H 'Content-Type: application/json' -d '{
+            "stopId": "none", "tripId": "none", "scheduledArrival": "2026-01-01T00:00:00Z",
+            "walkMinutes": 5, "subscription": {
+              "endpoint": "https://fcm.googleapis.com/fcm/send/none",
+              "keys": {
+                "p256dh": "BAePo8Ge_Jkg4MB1Te6qoMUD7qCa5nk_5hEcUZcVbAkY-7kxtTAApKevoAGJcELKeHjMXqADYZvXnyuHISFIkBE",
+                "auth": "AAAAAAAAAAAAAAAAAAAAAA"
+              }
+            }
+          }' | grep 'No such bus'
+
       # Browsers refuse a service worker that is under /_next to look after the whole app, unless
       # this header allows it.
       - name: Check that the app can be installed
