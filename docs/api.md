@@ -1,0 +1,205 @@
+# API
+
+The API is read-only and needs no key. In development it runs at `http://localhost:3000`; to run
+your own, see [self-hosting.md](self-hosting.md).
+
+| Endpoint                                          | What it returns                   |
+| ------------------------------------------------- | --------------------------------- |
+| [`GET /stops`](#get-stops)                        | Stops, by search or by map area   |
+| [`GET /stops/:id/arrivals`](#get-stopsidarrivals) | The next arrivals at a stop       |
+| [`GET /health`](#get-health)                      | Whether PostgreSQL and Redis work |
+
+Answers are JSON, and dates are ISO 8601 text in UTC. The TypeScript types of the answers, with a
+note on each field, are in [`packages/contract`](../packages/contract/index.d.ts).
+
+## GET /stops
+
+Lists stops, either for a search or for an area of the map.
+
+| Parameter | Description                                                                               |
+| --------- | ----------------------------------------------------------------------------------------- |
+| `q`       | A stop number, or at least 2 characters of a name. Case and accents do not matter.        |
+| `bbox`    | An area of the map: `minLon,minLat,maxLon,maxLat`.                                        |
+| `limit`   | How many stops to return. Search: default 10, at most 50. Area: default 200, at most 500. |
+
+Pass either `q` or `bbox`, not both.
+
+```bash
+# "dun laoghaire" also finds "Dún Laoghaire"
+curl "http://localhost:3000/stops?q=westmoreland"
+
+curl "http://localhost:3000/stops?bbox=-6.265,53.344,-6.255,53.350"
+```
+
+```json
+{
+  "stops": [
+    {
+      "id": "8220DB000319",
+      "code": "319",
+      "name": "Westmoreland Street",
+      "lat": 53.34622,
+      "lon": -6.25929,
+      "isStation": false,
+      "luas": null
+    }
+  ],
+  "truncated": false
+}
+```
+
+- A search lists an exact stop number first, then names that start with the query, then names
+  that contain it. A map area lists the stops closest to its centre first.
+- `truncated` is `true` when there are more stops than `limit`.
+- Platforms that belong to a station are left out: the station is listed instead. The number of a
+  platform finds its station.
+- A Luas stop is listed once, as a station, with its code and line in
+  `"luas": { "code": "RAN", "line": "green" }`.
+
+## GET /stops/:id/arrivals
+
+Lists the next arrivals at a stop: the timetable, adjusted with realtime predictions.
+
+| Parameter | Description                                                                              |
+| --------- | ---------------------------------------------------------------------------------------- |
+| `id`      | A GTFS `stop_id`, as in `GET /stops`. A station lists the arrivals of all its platforms. |
+| `limit`   | How many arrivals to return: default 10, at most 50.                                     |
+
+```bash
+curl "http://localhost:3000/stops/8220DB000319/arrivals?limit=5"
+```
+
+```json
+{
+  "stop": {
+    "id": "8220DB000319",
+    "code": "319",
+    "name": "Westmoreland Street",
+    "lat": 53.34622,
+    "lon": -6.25929,
+    "isStation": false
+  },
+  "luas": null,
+  "generatedAt": "2026-12-17T10:00:00.000Z",
+  "realtimeUpdatedAt": "2026-12-17T09:59:30.000Z",
+  "arrivals": [
+    {
+      "tripId": "5249_1001",
+      "route": { "id": "5249_119606", "shortName": "46A", "longName": null, "type": 3 },
+      "headsign": "Dun Laoghaire",
+      "direction": null,
+      "status": "realtime",
+      "scheduledArrival": "2026-12-17T10:05:00.000Z",
+      "expectedArrival": "2026-12-17T10:07:00.000Z",
+      "delaySeconds": 120,
+      "minutes": 7
+    }
+  ]
+}
+```
+
+Each arrival has a `status`:
+
+| Status      | Meaning                      |
+| ----------- | ---------------------------- |
+| `realtime`  | There is a live prediction.  |
+| `scheduled` | Only the timetable is known. |
+| `canceled`  | The trip was canceled.       |
+| `skipped`   | The bus will not stop here.  |
+
+How it works:
+
+- It covers the next two hours, whichever service day the trips belong to: around midnight that
+  can be the day before (`24:20:00`) or the day after (`00:20:00`). A late bus stays listed until
+  two hours after its scheduled time.
+- Nobody can board at the last stop of a trip, so its arrivals do not list that trip.
+- When the feed has no prediction for the stop itself, the delay of the closest earlier stop on
+  the same trip carries forward, as the GTFS-Realtime spec describes. A stop marked `NO_DATA` ends
+  that: from there on, the timetable applies.
+- Predictions expire five minutes after the NTA generated them. If the worker stops, the NTA keeps
+  sending an old feed or Redis is down, the API falls back to the timetable instead of showing old
+  predictions, and `realtimeUpdatedAt` is `null`.
+
+### Luas stops
+
+At a Luas stop, the id of either platform gives the trams in both directions, from the live Luas
+forecast instead of the timetable:
+
+```json
+{
+  "stop": {
+    "id": "8220GA00074",
+    "code": "998027",
+    "name": "Ranelagh",
+    "lat": 53.3264,
+    "lon": -6.2562,
+    "isStation": true
+  },
+  "luas": {
+    "code": "RAN",
+    "line": "green",
+    "source": "forecast",
+    "message": "Green Line services operating normally"
+  },
+  "generatedAt": "2026-12-21T18:18:00.000Z",
+  "realtimeUpdatedAt": "2026-12-21T18:17:53.000Z",
+  "arrivals": [
+    {
+      "tripId": null,
+      "route": {
+        "id": "10000_GREEN_g_a",
+        "shortName": "Green",
+        "longName": "Parnell - Brides Glen",
+        "type": 0
+      },
+      "headsign": "Brides Glen",
+      "direction": "outbound",
+      "status": "realtime",
+      "scheduledArrival": null,
+      "expectedArrival": "2026-12-21T18:18:53.000Z",
+      "delaySeconds": null,
+      "minutes": 0
+    }
+  ]
+}
+```
+
+- `direction` is `inbound` (towards the city centre) or `outbound`. `message` is the line's
+  service message, such as a disruption notice.
+- `source` says where the arrivals come from: `forecast`, or `timetable` while the forecast is
+  unavailable. An empty list from a `forecast` means the Luas API lists no trams right now.
+- A forecast gives the time of arrival, not a delay, and names no trip, so `tripId`,
+  `scheduledArrival` and `delaySeconds` are `null`.
+- Forecasts are cached in Redis for 20 seconds, so riders on the same stop share one call to the
+  Luas API.
+- If the Luas API fails or takes more than 4 seconds, the stop shows the timetable of both
+  platforms, with `direction` and `message` as `null`. The API then waits 30 seconds before asking
+  again: for every stop when it could not reach the Luas API, or only for that stop when the Luas
+  API answered with an error.
+
+## GET /health
+
+Answers `200` when PostgreSQL and Redis both respond, and `503` when one of them does not. The
+body says which one is down.
+
+## Errors
+
+Except for `/health`, errors have a `message` that says what is wrong:
+
+```json
+{
+  "message": "limit must be between 1 and 50",
+  "error": "Bad Request",
+  "statusCode": 400
+}
+```
+
+| Status | When                                               |
+| ------ | -------------------------------------------------- |
+| `400`  | A parameter is missing, repeated or not valid.     |
+| `404`  | The stop does not exist in the imported timetable. |
+
+## Calling it from a browser
+
+Browsers can call the API only from the origins in `WEB_ORIGIN`, which is `http://localhost:3001`
+by default. See the [settings](self-hosting.md#settings).
