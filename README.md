@@ -16,8 +16,8 @@ bus or a tram.
   <img src="docs/images/luas.webp" width="31%" alt="The page of a Luas stop: the next trams in each direction">
 </p>
 
-> **Status:** work in progress. Milestones v0.1 to v0.4 (Luas) are done; v1.0 is next.
-> Target for v1.0 is **17 January 2027**.
+There is no public site: you run your own copy with Docker, on your computer or on a server. See
+[Self-hosting](docs/self-hosting.md).
 
 ## What it does
 
@@ -33,7 +33,7 @@ bus or a tram.
   the last known times of your saved stops.
 
 The code is open and the data is free. The NTA API key stays on the server, so users never need
-one. Journey planning, fares, Irish Rail and user accounts are out of scope for v1.0.
+one. Journey planning, fares, Irish Rail and user accounts are out of scope.
 
 ## Quick start
 
@@ -83,7 +83,7 @@ Then open http://localhost:3001.
       `GET /stops/:id/arrivals`, with unit tests.
 - [x] **v0.3 Web app:** Next.js frontend with stop search, map, favourites and a live countdown.
 - [x] **v0.4 Luas:** next trams per Luas stop from the Luas real-time forecasting API.
-- [ ] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests and a Docker
+- [x] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests and a Docker
       Compose setup that runs the whole app on your own computer or server.
 
 ## Tech stack
