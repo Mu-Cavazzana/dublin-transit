@@ -3,6 +3,10 @@
 out/
 next-env.d.ts
 
+# What the browser tests leave when they fail
+playwright-report/
+test-results/
+
 # Local overrides such as NEXT_PUBLIC_API_URL
 .env*.local
 
