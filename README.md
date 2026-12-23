@@ -6,6 +6,16 @@ A real-time dashboard for Dublin Bus and Luas arrivals. Search a stop, see the n
 counting down, save your favourite stops, and get a notification when it is time to leave for a
 bus or a tram.
 
+![The home page on a computer: the live times of three saved stops, next to a map of the bus and Luas stops in the centre of Dublin](docs/images/home.webp)
+
+<p align="center">
+  <img src="docs/images/stop.webp" width="31%" alt="The page of a bus stop: the next buses count down, one of them with an alert that says when to leave">
+  &nbsp;
+  <img src="docs/images/alert.webp" width="31%" alt="Setting an alert for a bus: how long you walk to the stop, and when to leave">
+  &nbsp;
+  <img src="docs/images/luas.webp" width="31%" alt="The page of a Luas stop: the next trams in each direction">
+</p>
+
 > **Status:** work in progress. Milestones v0.1 to v0.4 (Luas) are done; v1.0 is next.
 > Target for v1.0 is **17 January 2027**.
 
