@@ -92,23 +92,40 @@ export interface AlertKey {
   publicKey: string;
 }
 
-/** The body of `POST /alerts`: "tell me when to leave for this bus". */
-export interface NewAlert {
-  /** The stop where the rider asked, and the bus, as in the answer to `GET /stops/:id/arrivals`. */
+/** What every `POST /alerts` has: "tell me when to leave for this bus or tram". */
+interface AlertRequest {
+  /** The stop where the rider asked, as in `GET /stops/:id/arrivals`. */
   stopId: string;
-  tripId: string;
-  scheduledArrival: string;
   /** How long the rider takes to get to the stop, from 1 to 60. */
   walkMinutes: number;
   /** Where to send the notification: what `PushSubscription.toJSON()` gives in the browser. */
   subscription: { endpoint: string; keys: { p256dh: string; auth: string } };
 }
 
-/** The answer to `POST /alerts`. */
+/** An alert for a bus, which the timetable names. Both fields come from its arrival. */
+export interface NewBusAlert extends AlertRequest {
+  tripId: string;
+  scheduledArrival: string;
+}
+
+/**
+ * An alert for a tram of a live Luas forecast, which has no name. The three fields come from its
+ * arrival, and the server takes the tram of the forecast that is closest to them.
+ */
+export interface NewTramAlert extends AlertRequest {
+  direction: LuasDirection;
+  headsign: string;
+  expectedArrival: string;
+}
+
+/** The body of `POST /alerts`. */
+export type NewAlert = NewBusAlert | NewTramAlert;
+
+/** The answer to `POST /alerts` and to `GET /alerts/:id`. */
 export interface Alert {
-  /** Cancels the alert. Only the device that asked for it knows this id. */
+  /** Reads and cancels the alert. Only the device that asked for it knows this id. */
   id: string;
-  /** When the bus arrives, and when to leave for it, as known now. Both follow the live times. */
+  /** When the bus or tram arrives, and when to leave for it, as known now: they follow it. */
   expectedArrival: string;
   leaveAt: string;
 }
@@ -118,13 +135,15 @@ export interface Alert {
  * - `leave`: it is time to leave.
  * - `canceled`: the trip will not run.
  * - `skipped`: the bus will not stop here.
+ *
+ * A live Luas forecast never says that a tram is canceled, so trams only have `leave`.
  */
 export interface AlertMessage {
   type: 'leave' | 'canceled' | 'skipped';
   /** The id of the alert, which is over now. */
   alertId: string;
   stop: { id: string; name: string };
-  /** The name of the route, such as 46A. */
+  /** The name of the route, such as 46A or Green Line. */
   route: string;
   headsign: string | null;
   /** For `canceled` and `skipped`, when the bus was due. */

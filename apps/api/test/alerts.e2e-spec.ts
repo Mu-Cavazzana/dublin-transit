@@ -1,5 +1,5 @@
 import { createECDH, randomBytes } from 'node:crypto';
-import type { Alert, AlertKey, NewAlert } from '@dublin-transit/contract';
+import type { Alert, AlertKey, NewBusAlert, NewTramAlert } from '@dublin-transit/contract';
 import { type INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type Redis from 'ioredis';
@@ -9,6 +9,9 @@ import { AlertWorkerService } from '../src/alerts/alert-worker.service';
 import { PushClient } from '../src/alerts/push.client';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
+import { forecastKey, UNREACHABLE_KEY } from '../src/luas/luas-forecast.service';
+import { LuasClient, LuasUnreachableError } from '../src/luas/luas.client';
+import type { LuasTram } from '../src/luas/luas-xml';
 import { PrismaService } from '../src/prisma/prisma.service';
 import type { RealtimeTripUpdate } from '../src/realtime/gtfs-realtime-decoder';
 import {
@@ -45,25 +48,34 @@ const TRIPS = [
   { id: 'E2E_TRAM', arrival: hms(10, 20), routeId: 'E2E_LUAS' },
 ];
 
+const LUAS_CODE = 'E2E';
+
 // Needs PostgreSQL and Redis running with migrations applied (`docker compose up -d`).
 describe('Time to leave alerts (e2e)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   let redis: Redis;
   const push = { send: jest.fn<ReturnType<PushClient['send']>, Parameters<PushClient['send']>>() };
+  const luas = { fetchForecast: jest.fn<ReturnType<LuasClient['fetchForecast']>, [string]>() };
+
+  const clearLiveTimes = () =>
+    redis.del(TRIP_UPDATES_KEY, FEED_TIMESTAMP_KEY, forecastKey(LUAS_CODE), UNREACHABLE_KEY);
 
   async function clean(): Promise<void> {
     await prisma.alert.deleteMany();
     await prisma.agency.deleteMany({ where: { id: { startsWith: 'E2E_' } } });
     await prisma.stop.deleteMany({ where: { id: { startsWith: 'E2E_' } } });
     await prisma.calendar.deleteMany({ where: { serviceId: { startsWith: 'E2E_' } } });
-    await redis.del(TRIP_UPDATES_KEY, FEED_TIMESTAMP_KEY);
+    await prisma.luasStop.deleteMany({ where: { code: LUAS_CODE } });
+    await clearLiveTimes();
   }
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(PushClient)
       .useValue(push)
+      .overrideProvider(LuasClient)
+      .useValue(luas)
       .compile();
     app = moduleRef.createNestApplication();
     configureApp(app);
@@ -91,7 +103,20 @@ describe('Time to leave alerts (e2e)', () => {
           lon: -6.26,
           parentStation: 'E2E_STATION',
         },
+        { id: 'E2E_PLATFORM', name: 'Ranelagh', lat: 53.33, lon: -6.26 },
       ],
+    });
+    await prisma.luasStop.create({
+      data: {
+        code: LUAS_CODE,
+        name: 'Ranelagh',
+        line: 'green',
+        lat: 53.33,
+        lon: -6.26,
+        parkRide: false,
+        cycleRide: false,
+        platforms: { create: { stopId: 'E2E_PLATFORM' } },
+      },
     });
     const everyDay = {
       monday: true,
@@ -134,7 +159,7 @@ describe('Time to leave alerts (e2e)', () => {
     setTime(NOW);
     push.send.mockReset().mockResolvedValue('sent');
     await prisma.alert.deleteMany();
-    await redis.del(TRIP_UPDATES_KEY, FEED_TIMESTAMP_KEY);
+    await clearLiveTimes();
   });
 
   afterEach(() => {
@@ -172,7 +197,7 @@ describe('Time to leave alerts (e2e)', () => {
     });
   }
 
-  const post = (change: Partial<NewAlert> = {}) =>
+  const post = (change: Partial<NewBusAlert> = {}) =>
     request(app.getHttpServer())
       .post('/alerts')
       .send({
@@ -182,13 +207,13 @@ describe('Time to leave alerts (e2e)', () => {
         walkMinutes: 7,
         subscription: phone,
         ...change,
-      } satisfies NewAlert);
+      } satisfies NewBusAlert);
 
   /** Asks for the alert of one of the TRIPS, by its time. */
-  const postFor = (time: string, change: Partial<NewAlert> = {}) =>
+  const postFor = (time: string, change: Partial<NewBusAlert> = {}) =>
     post({ tripId: `E2E_${time.replace(':', '')}`, scheduledArrival: at(time), ...change });
 
-  const createAlert = async (change?: Partial<NewAlert>) =>
+  const createAlert = async (change?: Partial<NewBusAlert>) =>
     (await post(change).expect(201)).body as Alert;
 
   const activeTrips = async () =>
@@ -279,7 +304,11 @@ describe('Time to leave alerts (e2e)', () => {
     });
 
     it.each([
-      ['a tram', { tripId: 'E2E_TRAM' }, 'Alerts are only for buses'],
+      [
+        'a tram of the timetable',
+        { tripId: 'E2E_TRAM' },
+        'Alerts for trams need a live Luas forecast',
+      ],
       [
         'a bus that is hours away',
         { tripId: 'E2E_1300', scheduledArrival: at('13:00') },
@@ -342,6 +371,26 @@ describe('Time to leave alerts (e2e)', () => {
         'access-control-allow-methods': 'GET,POST,DELETE',
         'access-control-allow-headers': 'content-type',
       });
+    });
+  });
+
+  describe('GET /alerts/:id', () => {
+    it('says when to leave by the live times of now', async () => {
+      const { id } = await createAlert();
+      await liveTimes({ delay: 240 });
+
+      const response = await request(app.getHttpServer()).get(`/alerts/${id}`).expect(200);
+
+      expect(response.body).toEqual({ id, expectedArrival: at('10:24'), leaveAt: at('10:17') });
+    });
+
+    it('answers 404 once the alert is over', async () => {
+      const { id } = await createAlert();
+      await request(app.getHttpServer()).delete(`/alerts/${id}`).expect(204);
+
+      const response = await request(app.getHttpServer()).get(`/alerts/${id}`).expect(404);
+
+      expect(refusal(response)).toBe('This alert is over');
     });
   });
 
@@ -513,6 +562,165 @@ describe('Time to leave alerts (e2e)', () => {
       const left = await prisma.alert.findMany();
       expect(left.map(({ endpoint }) => endpoint)).toEqual([phone.endpoint]);
       expect(logError).toHaveBeenCalledWith(expect.stringContaining('Something is wrong'));
+    });
+  });
+
+  describe('for trams', () => {
+    const tram = (
+      dueMinutes: number,
+      destination = 'Brides Glen',
+      direction: LuasTram['direction'] = 'outbound',
+    ): LuasTram => ({ direction, destination, dueMinutes });
+
+    /** What the Luas API answers from now on. */
+    async function forecast(...trams: LuasTram[]): Promise<void> {
+      luas.fetchForecast.mockResolvedValue({
+        stopCode: LUAS_CODE,
+        stopName: 'Ranelagh',
+        message: null,
+        trams,
+      });
+      await clearLiveTimes();
+    }
+
+    async function luasIsDown(): Promise<void> {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      luas.fetchForecast.mockRejectedValue(
+        new LuasUnreachableError('Could not reach the Luas API'),
+      );
+      await clearLiveTimes();
+    }
+
+    const postTram = (change: Partial<NewTramAlert> = {}) =>
+      request(app.getHttpServer())
+        .post('/alerts')
+        .send({
+          stopId: 'E2E_PLATFORM',
+          direction: 'outbound',
+          headsign: 'Brides Glen',
+          expectedArrival: at('10:20'),
+          walkMinutes: 7,
+          subscription: phone,
+          ...change,
+        } satisfies NewTramAlert);
+
+    const createTramAlert = async (change?: Partial<NewTramAlert>) =>
+      (await postTram(change).expect(201)).body as Alert;
+
+    const check = () => app.get(AlertWorkerService).check();
+    const clock = (time: string) => setTime(Date.parse(at(time)));
+
+    beforeEach(() => forecast(tram(12), tram(20), tram(20, 'Sandyford'), tram(28)));
+
+    it('takes the tram of the live forecast that the page showed', async () => {
+      await forecast(tram(12), tram(21), tram(20, 'Sandyford'), tram(28));
+
+      expect(await createTramAlert()).toEqual({
+        id: expect.any(String) as string,
+        expectedArrival: at('10:21'),
+        leaveAt: at('10:14'),
+      });
+    });
+
+    it('follows the tram, and sends the alert when it is time to leave', async () => {
+      const { id } = await createTramAlert();
+
+      // Every tram is late, by more than the time to the next one.
+      for (const [time, late] of [
+        ['10:03', 3],
+        ['10:06', 6],
+        ['10:09', 9],
+      ] as const) {
+        clock(time);
+        const passed = Number(time.slice(-2));
+        await forecast(...[12, 20, 28].map((due) => tram(due - passed + late)));
+        await check();
+      }
+      clock('10:13');
+      await forecast(tram(8), tram(16), tram(24));
+      await check();
+      expect(push.send).not.toHaveBeenCalled();
+      expect(
+        (await request(app.getHttpServer()).get(`/alerts/${id}`).expect(200)).body,
+      ).toMatchObject({ expectedArrival: at('10:29') });
+
+      clock('10:22');
+      await forecast(tram(7), tram(15));
+      await check();
+
+      expect(push.send).toHaveBeenCalledTimes(1);
+      expect(push.send.mock.calls[0][1]).toEqual({
+        type: 'leave',
+        alertId: id,
+        stop: { id: 'E2E_PLATFORM', name: 'Ranelagh' },
+        route: 'Green Line',
+        headsign: 'Brides Glen',
+        expectedArrival: at('10:29'),
+      });
+      expect(await prisma.alert.count()).toBe(0);
+    });
+
+    it('goes by the last time that is known when the forecast loses the tram', async () => {
+      await createTramAlert();
+      clock('10:02');
+      await forecast(tram(10), tram(20), tram(26));
+      await check();
+
+      clock('10:05');
+      await forecast(tram(7), tram(24));
+      await check();
+      await luasIsDown();
+      clock('10:14');
+      await check();
+      expect(push.send).not.toHaveBeenCalled();
+
+      clock('10:15');
+      await check();
+      expect(push.send.mock.calls[0][1]).toMatchObject({
+        type: 'leave',
+        expectedArrival: at('10:22'),
+      });
+    });
+
+    it('replaces the alert of the same tram, and no other', async () => {
+      await createTramAlert();
+      await createTramAlert({ expectedArrival: at('10:28') });
+      await createTramAlert({ headsign: 'Sandyford' });
+      await createAlert();
+
+      clock('10:01');
+      await forecast(tram(12), tram(20), tram(20, 'Sandyford'), tram(28));
+      await createTramAlert({ expectedArrival: at('10:21'), walkMinutes: 5 });
+
+      const alerts = await prisma.alert.findMany({ orderBy: { walkMinutes: 'asc' } });
+      expect(alerts).toHaveLength(4);
+      expect(alerts[0]).toMatchObject({
+        walkMinutes: 5,
+        headsign: 'Brides Glen',
+        scheduledArrival: new Date(at('10:21')),
+      });
+    });
+
+    it('answers 404 when the forecast has no such tram', async () => {
+      const gone = await postTram({ expectedArrival: at('10:24') }).expect(404);
+      expect(refusal(gone)).toBe('This tram is no longer in the live times of the stop');
+
+      const elsewhere = await postTram({ stopId: 'E2E_STOP' }).expect(404);
+      expect(refusal(elsewhere)).toBe('No such Luas stop');
+    });
+
+    it('answers 409 when there is no time to walk to the stop', async () => {
+      const response = await postTram({ walkMinutes: 21 }).expect(409);
+
+      expect(refusal(response)).toBe('It is too late to walk to the stop for this tram');
+    });
+
+    it('answers 503 while the Luas API is down', async () => {
+      await luasIsDown();
+
+      const response = await postTram().expect(503);
+
+      expect(refusal(response)).toBe('There are no live Luas times right now');
     });
   });
 });

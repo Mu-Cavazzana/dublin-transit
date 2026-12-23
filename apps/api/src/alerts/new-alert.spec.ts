@@ -8,12 +8,22 @@ const keys = {
   p256dh: browser.getPublicKey('base64url'),
   auth: randomBytes(16).toString('base64url'),
 };
+const request = {
+  walkMinutes: 7,
+  subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/abc:def', keys },
+};
 const alert = {
+  ...request,
   stopId: '8220DB000319',
   tripId: '5249_1001',
   scheduledArrival: '2026-12-17T10:05:00.000Z',
-  walkMinutes: 7,
-  subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/abc:def', keys },
+};
+const tramAlert = {
+  ...request,
+  stopId: '8220GA00074',
+  direction: 'outbound',
+  headsign: 'Brides Glen',
+  expectedArrival: '2026-12-17T10:05:00.000Z',
 };
 
 const problems = (body: unknown) =>
@@ -26,6 +36,20 @@ describe('newAlertSchema', () => {
     expect(newAlertSchema.parse(body)).toEqual(alert);
   });
 
+  it('takes a tram of a live Luas forecast, as its arrival names it', () => {
+    const body = { ...tramAlert, tripId: null, scheduledArrival: null };
+
+    expect(newAlertSchema.parse(body)).toEqual(tramAlert);
+  });
+
+  it.each([
+    ['another direction', { direction: 'north' }, 'direction'],
+    ['no destination', { headsign: null }, 'headsign'],
+    ['no time', { expectedArrival: undefined }, 'expectedArrival'],
+  ])('refuses a tram with %s', (_case, change, field) => {
+    expect(problems({ ...tramAlert, ...change })).toEqual([field]);
+  });
+
   it.each([1, 60])('takes a walk of %i minutes', (walkMinutes) => {
     expect(problems({ ...alert, walkMinutes })).toEqual([]);
   });
@@ -35,7 +59,7 @@ describe('newAlertSchema', () => {
   });
 
   it.each([
-    ['no trip, as in a live Luas forecast', { tripId: null }, 'tripId'],
+    ['no trip', { tripId: null }, 'tripId'],
     ['a text that PostgreSQL cannot search for', { stopId: 'S1\0' }, 'stopId'],
     ['an endless text', { tripId: 'T'.repeat(256) }, 'tripId'],
     ['a time without its time zone', { scheduledArrival: '2026-12-17T10:05' }, 'scheduledArrival'],
