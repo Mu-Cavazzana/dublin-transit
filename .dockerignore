@@ -6,6 +6,8 @@
 **/data
 **/dist
 **/coverage
+**/playwright-report
+**/test-results
 **/.next
 **/*.tsbuildinfo
 apps/api/src/generated

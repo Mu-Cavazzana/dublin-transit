@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "npm run build --prefix ../.. && playwright test"
   },
   "dependencies": {
     "maplibre-gl": "^6.23.0",
@@ -23,19 +24,23 @@
   },
   "devDependencies": {
     "@dublin-transit/contract": "*",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^24.19.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/yazl": "^3.3.1",
     "@vitejs/plugin-react": "^6.3.1",
     "eslint": "^10.17.0",
     "eslint-config-next": "16.5.3",
+    "gtfs-realtime-bindings": "^2.2.0",
     "jsdom": "^31.3.0",
     "tailwindcss": "4.3.3",
     "typescript": "~6.0.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "yazl": "^3.3.1"
   },
   "engines": {
     "node": ">=24"
