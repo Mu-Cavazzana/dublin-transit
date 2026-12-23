@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AlertMessage } from './lib/api';
+import { keepAlert, readAlerts } from './lib/kept-alerts';
+import { fakeCaches } from './testing/fake-caches';
 
 const ORIGIN = 'http://localhost';
 const SCRIPT = '/_next/static/chunks/app.js';
@@ -12,6 +15,10 @@ const requested: string[] = [];
 /** What the browser keeps, by path. */
 let kept: Map<string, Response>;
 let handlers: Record<string, (event: unknown) => void>;
+/** The open windows of the app, by address. */
+let windows: { url: string; focus: () => Promise<void> }[];
+const showNotification = vi.fn(() => Promise.resolve());
+const openWindow = vi.fn(() => Promise.resolve(null));
 
 const pathOf = (request: string | { url: string }) =>
   typeof request === 'string' ? request : new URL(request.url).pathname;
@@ -36,19 +43,21 @@ const cache = {
 };
 
 /** Sends an event to the service worker and waits until it is done with it. */
-async function dispatch(type: string, request?: { url: string; mode: string }) {
+async function dispatch(type: string, details: object = {}) {
   const work: Promise<unknown>[] = [];
   let answer: Promise<Response> | undefined;
   handlers[type]({
-    request,
+    ...details,
     waitUntil: (promise: Promise<unknown>) => work.push(promise),
     respondWith: (promise: Promise<Response>) => (answer = promise),
   });
   return { answer, done: () => Promise.all(work) };
 }
 
-const open = (path: string) => dispatch('fetch', { url: ORIGIN + path, mode: 'navigate' });
-const load = (path: string) => dispatch('fetch', { url: ORIGIN + path, mode: 'cors' });
+const get = (path: string, mode: string) =>
+  dispatch('fetch', { request: { url: ORIGIN + path, mode } });
+const open = (path: string) => get(path, 'navigate');
+const load = (path: string) => get(path, 'cors');
 
 async function install() {
   const { done } = await dispatch('install');
@@ -62,6 +71,9 @@ describe('service worker', () => {
     requested.length = 0;
     kept = new Map();
     handlers = {};
+    windows = [];
+    showNotification.mockClear();
+    openWindow.mockClear();
     server = {
       '/': 'home',
       '/offline': `<link href="${FONT}"/><script src="${SCRIPT}"></script><script>push("[\\"${SCRIPT}\\"]")</script>`,
@@ -81,7 +93,12 @@ describe('service worker', () => {
       },
       location: { origin: ORIGIN },
       skipWaiting: () => Promise.resolve(),
-      clients: { claim: () => Promise.resolve() },
+      clients: {
+        claim: () => Promise.resolve(),
+        matchAll: () => Promise.resolve(windows),
+        openWindow,
+      },
+      registration: { showNotification },
     });
     vi.resetModules();
     await import('./service-worker');
@@ -197,4 +214,90 @@ describe('service worker', () => {
       expect(answer).toBeUndefined();
     },
   );
+
+  describe('when the message of an alert arrives', () => {
+    const message: AlertMessage = {
+      type: 'leave',
+      alertId: 'a',
+      stop: { id: '8220DB000319', name: 'Westmoreland Street' },
+      route: '46A',
+      headsign: 'Dún Laoghaire',
+      expectedArrival: '2026-12-21T22:47:20Z',
+    };
+    const alert = {
+      stopId: message.stop.id,
+      tripId: 'T1',
+      scheduledArrival: new Date().toISOString(),
+      walkMinutes: 5,
+    };
+
+    async function push() {
+      const { done } = await dispatch('push', { data: { json: () => message } });
+      await done();
+    }
+
+    beforeEach(() => vi.stubGlobal('caches', fakeCaches()));
+
+    it('shows a notification that counts the minutes from now', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-21T22:42:00Z') });
+      await push();
+
+      expect(showNotification).toHaveBeenCalledTimes(1);
+      expect(showNotification).toHaveBeenCalledWith(
+        'Time to leave: 46A in 5 min',
+        expect.objectContaining({
+          body: '22:47 at Westmoreland Street, to Dún Laoghaire',
+          // A repeated message replaces the notification instead of adding one.
+          tag: 'a',
+          data: { path: '/stops/8220DB000319' },
+        }),
+      );
+    });
+
+    it('forgets that alert, which is over', async () => {
+      await keepAlert({ ...alert, id: 'a' });
+      await keepAlert({ ...alert, id: 'b', tripId: 'T2' });
+      await push();
+
+      expect((await readAlerts()).map(({ id }) => id)).toEqual(['b']);
+    });
+
+    // Safari takes the permission away from an app that shows no notification.
+    it('shows the notification even when the storage fails', async () => {
+      vi.stubGlobal('caches', { open: () => Promise.reject(new Error('Blocked')) });
+
+      await push().catch(() => undefined);
+      expect(showNotification).toHaveBeenCalledTimes(1);
+    });
+
+    describe('and the user taps it', () => {
+      const close = vi.fn();
+
+      async function tap() {
+        const notification = { close, data: { path: '/stops/8220DB000319' } };
+        const { done } = await dispatch('notificationclick', { notification });
+        await done();
+      }
+
+      it('opens the stop', async () => {
+        windows = [{ url: `${ORIGIN}/`, focus: vi.fn() }];
+        await tap();
+
+        expect(close).toHaveBeenCalled();
+        expect(openWindow).toHaveBeenCalledWith('/stops/8220DB000319');
+      });
+
+      it('goes back to the window that already shows it', async () => {
+        const focus = vi.fn(() => Promise.resolve());
+        windows = [
+          { url: `${ORIGIN}/`, focus: vi.fn() },
+          { url: `${ORIGIN}/stops/8220DB000319`, focus },
+        ];
+        await tap();
+
+        expect(focus).toHaveBeenCalled();
+        expect(openWindow).not.toHaveBeenCalled();
+      });
+    });
+  });
 });
