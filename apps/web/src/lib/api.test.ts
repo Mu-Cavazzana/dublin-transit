@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, REQUEST_TIMEOUT_MS, searchStops } from './api';
+import {
+  ApiError,
+  cancelAlert,
+  createAlert,
+  type NewAlert,
+  REQUEST_TIMEOUT_MS,
+  searchStops,
+} from './api';
 
 describe('searchStops', () => {
   afterEach(() => {
@@ -22,6 +29,15 @@ describe('searchStops', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 400 })));
 
     await expect(searchStops('x')).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('also when the error comes from a proxy, which does not write JSON', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>', { status: 502 })));
+
+    await expect(searchStops('x')).rejects.toMatchObject({
+      status: 502,
+      message: 'The API answered 502 for /stops?q=x&limit=10',
+    });
   });
 
   describe('when the API does not answer', () => {
@@ -69,5 +85,59 @@ describe('searchStops', () => {
         'AbortError',
       );
     });
+  });
+});
+
+describe('alerts', () => {
+  const alert: NewAlert = {
+    stopId: '8220DB000319',
+    tripId: 'T1',
+    scheduledArrival: '2026-12-21T22:55:00.000Z',
+    walkMinutes: 5,
+    subscription: {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/phone',
+      keys: { p256dh: 'key', auth: 'secret' },
+    },
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends a new alert as JSON', async () => {
+    const answer = { id: 'a', expectedArrival: alert.scheduledArrival, leaveAt: 'then' };
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(answer, { status: 201 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(createAlert(alert)).resolves.toEqual(answer);
+    const [url, request] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://localhost:3000/alerts');
+    expect(request.method).toBe('POST');
+    expect(request.headers).toEqual({
+      accept: 'application/json',
+      'content-type': 'application/json',
+    });
+    expect(JSON.parse(request.body as string)).toEqual(alert);
+  });
+
+  it('tells why the API refuses one', async () => {
+    const message = 'It is too late to walk to the stop for this bus';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({ message, statusCode: 409 }, { status: 409 })),
+    );
+
+    const refusal = createAlert(alert).catch((error: unknown) => error);
+    expect(await refusal).toBeInstanceOf(ApiError);
+    expect(await refusal).toMatchObject({ status: 409, message });
+  });
+
+  it('cancels one, which has an answer without a body', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(cancelAlert('a/b')).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:3000/alerts/a%2Fb',
+      expect.objectContaining({ method: 'DELETE' }),
+    );
   });
 });

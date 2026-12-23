@@ -64,8 +64,8 @@ docker compose -f docker-compose.prod.yml down
 ### Open it from another device
 
 On your network, use the computer's address, such as `http://192.168.1.20`. There is nothing to
-change. Browsers keep some features for `localhost` and HTTPS sites. This way **Nearby** does not
-work, and the app cannot be installed or open without a connection.
+change. Browsers keep some features for `localhost` and HTTPS sites. This way **Nearby** and the
+"time to leave" alerts do not work, and the app cannot be installed or open without a connection.
 
 ### Install the app
 
@@ -79,6 +79,18 @@ At http://localhost on this computer, or on any device at the address of
 
 When the app cannot reach the server, it shows the last known times of the saved stops, and goes
 back to normal by itself.
+
+### Get "time to leave" alerts
+
+On the page of a stop, tap a bus, say how long you walk to the stop and tap **Remind me**. There is
+nothing to set up: the server makes its own keys for the notifications.
+
+- They work at the same addresses as the [installed app](#install-the-app). An iPhone or iPad needs
+  the app on the Home Screen, and iOS 16.4 or later. Other devices also get them from the browser.
+- The server sends them, so it has to be running, with an internet connection. The app can be
+  closed. On a computer, the browser has to be running.
+- If you delete the database, the server makes new keys. Alerts that were waiting are lost, and
+  each browser subscribes again by itself with its next alert.
 
 ## Put it on a server
 
@@ -282,6 +294,9 @@ Nothing imports the timetable every day here, so repeat step 4 from time to time
 
 The web app is at http://localhost:3001 and the API at http://localhost:3000. If the setup above is
 also running, use another `NTA_API_KEY` in one of the two, or leave it empty.
+
+`npm run dev` has no service worker, so the alerts and the page without a connection need the real
+build: run `npm run build -w apps/web`, then `npm start -w apps/web`.
 
 The web app calls the API at `http://localhost:3000`, which works only on the same computer. To
 open it from a phone, set `NEXT_PUBLIC_API_URL=http://192.168.1.20:3000` in `apps/web/.env.local`

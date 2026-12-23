@@ -46,6 +46,13 @@ export const CloseIcon = (props: IconProps) => (
   </Stroke>
 );
 
+export const BellIcon = ({ filled = false, ...props }: IconProps & { filled?: boolean }) => (
+  <Stroke fill={filled ? 'currentColor' : 'none'} {...props}>
+    <path d="M6 16V10.5a6 6 0 0 1 12 0V16l2 2.5H4z" />
+    <path d="M10 21.5h4" />
+  </Stroke>
+);
+
 export const BusIcon = (props: IconProps) => (
   <Stroke {...props}>
     <rect x="5" y="4" width="14" height="13" rx="3" />

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Arrival, StopArrivals } from './api';
-import { canBoard, emptyMessage, stillExpected } from './arrivals';
+import { busOf, canBoard, emptyMessage, stillExpected } from './arrivals';
 
 const NOW = Date.parse('2026-12-21T22:40:00Z');
 
@@ -39,6 +39,28 @@ describe('canBoard', () => {
     ['skipped', false],
   ] as const)('%s → %s', (status, expected) => {
     expect(canBoard(arrival({ status }))).toBe(expected);
+  });
+});
+
+describe('busOf', () => {
+  const scheduledArrival = dueAt(300);
+
+  it('names a bus as an alert needs it', () => {
+    expect(busOf(arrival({ scheduledArrival }), 'S1')).toEqual({
+      stopId: 'S1',
+      tripId: 'T1',
+      scheduledArrival,
+    });
+  });
+
+  const tram = { id: 'GREEN', shortName: 'Green', longName: null, type: 0 };
+  it.each([
+    ['a tram of a live forecast', { route: tram, tripId: null }],
+    ['a tram of the timetable', { route: tram, scheduledArrival }],
+    ['a cancelled bus', { scheduledArrival, status: 'canceled' }],
+    ['a bus that will not stop', { scheduledArrival, status: 'skipped' }],
+  ] as const)('has no name for %s, which has no alerts', (_label, overrides) => {
+    expect(busOf(arrival(overrides), 'S1')).toBeNull();
   });
 });
 

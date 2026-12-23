@@ -61,6 +61,7 @@ describe('credits page', () => {
     expect(screen.getByRole('heading', { name: 'Your privacy' })).toBeInTheDocument();
     expect(screen.getByText(/counts the requests from each IP address/)).toBeInTheDocument();
     expect(screen.getByText(/keeps the last times of each saved stop/)).toBeInTheDocument();
+    expect(screen.getByText(/deletes all of this when it sends the notification/)).toBeVisible();
     expect(screen.getByRole('link', { name: 'Back to the map' })).toHaveAttribute('href', '/');
   });
 });

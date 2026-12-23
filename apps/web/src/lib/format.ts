@@ -36,6 +36,13 @@ export function formatClock(iso: string): string {
   }).format(new Date(iso));
 }
 
+/** What an alert waits for: "Leave at 22:47", then "Time to leave". Both in epoch milliseconds. */
+export function formatLeave(leaveAt: number, now: number): string {
+  return leaveAt > now
+    ? `Leave at ${formatClock(new Date(leaveAt).toISOString())}`
+    : 'Time to leave';
+}
+
 export type StatusTone = 'live' | 'scheduled' | 'problem';
 
 /**

@@ -5,6 +5,7 @@ import {
   formatAge,
   formatClock,
   formatCountdown,
+  formatLeave,
   formatWhen,
   isNormalService,
   stopKind,
@@ -109,5 +110,16 @@ describe('isNormalService', () => {
   it('tells the everyday message from a disruption', () => {
     expect(isNormalService('Green Line services operating normally')).toBe(true);
     expect(isNormalService('No Red Line service between Heuston and The Point')).toBe(false);
+  });
+});
+
+describe('formatLeave', () => {
+  const leaveAt = Date.parse('2026-12-21T22:47:40Z');
+
+  it.each([
+    [leaveAt - 1, 'Leave at 22:47'],
+    [leaveAt, 'Time to leave'],
+  ])('at %i → %s', (now, expected) => {
+    expect(formatLeave(leaveAt, now)).toBe(expected);
   });
 });

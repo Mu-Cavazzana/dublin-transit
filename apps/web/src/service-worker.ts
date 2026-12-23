@@ -1,8 +1,14 @@
 /// <reference lib="webworker" />
 
+import { alertNotification } from './lib/alert-notification';
+import type { AlertMessage } from './lib/api';
+import { forgetAlert } from './lib/kept-alerts';
+
 /**
- * Keeps one page on the device, to show when the app opens and its server cannot be reached. Pages
- * and times always come from the network first, so nobody sees an old version of the app.
+ * What the app does while none of its pages runs:
+ * - Keeps one page on the device, to show when the app opens and its server cannot be reached.
+ *   Pages and times always come from the network first, so nobody sees an old version of the app.
+ * - Shows the notifications of the "time to leave" alerts.
  */
 const worker = self as unknown as ServiceWorkerGlobalScope;
 
@@ -33,6 +39,41 @@ worker.addEventListener('fetch', (event) => {
     event.respondWith(keptOrNetwork(request));
   }
 });
+
+worker.addEventListener('push', (event) => {
+  const message = event.data!.json() as AlertMessage;
+  const { title, body } = alertNotification(message, Date.now());
+  // Always show it: browsers may take the permission away from an app that does not.
+  const shown = worker.registration.showNotification(title, {
+    body,
+    icon: '/icon-192.png',
+    // Android cuts the small icon of its status bar out of this one.
+    badge: '/badge-96.png',
+    // The push service can deliver a message twice: the second one takes the place of the first.
+    tag: message.alertId,
+    // On a computer it would leave the screen after a few seconds.
+    requireInteraction: true,
+    data: { path: `/stops/${encodeURIComponent(message.stop.id)}` } satisfies NotificationData,
+  });
+  event.waitUntil(Promise.all([shown, forgetAlert(message.alertId)]));
+});
+
+interface NotificationData {
+  /** The page that a tap opens. */
+  path: string;
+}
+
+worker.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const { path } = event.notification.data as NotificationData;
+  event.waitUntil(openPage(path));
+});
+
+async function openPage(path: string): Promise<void> {
+  const windows = await worker.clients.matchAll({ type: 'window' });
+  const open = windows.find(({ url }) => new URL(url).pathname === path);
+  await (open ? open.focus() : worker.clients.openWindow(path));
+}
 
 async function pageOrOffline(page: Promise<Response>): Promise<Response> {
   const timeout = new Promise<never>((_resolve, reject) => {
@@ -72,6 +113,3 @@ async function keepOfflinePage(): Promise<void> {
       .map((path) => cache.delete(path)),
   );
 }
-
-// TypeScript needs this to treat the file as a module, with names of its own.
-export {};

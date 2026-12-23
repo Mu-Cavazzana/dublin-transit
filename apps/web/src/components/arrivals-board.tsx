@@ -1,13 +1,17 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { useAlerts } from '@/hooks/use-alerts';
 import { useNow } from '@/hooks/use-now';
 import { usePageTitle } from '@/hooks/use-page-title';
+import { leaveTime } from '@/lib/alerts';
 import { type Arrival, arrivalKey, type LuasDirection, type StopArrivals } from '@/lib/api';
-import { canBoard, emptyMessage, stillExpected } from '@/lib/arrivals';
-import { DIRECTION_NAMES, formatAge, isNormalService } from '@/lib/format';
-import { ArrivalRow, NextArrival } from './arrival-times';
+import { busOf, canBoard, emptyMessage, stillExpected } from '@/lib/arrivals';
+import { DIRECTION_NAMES, formatAge, formatLeave, isNormalService } from '@/lib/format';
+import { isSameBus } from '@/lib/kept-alerts';
+import { AlertSheet } from './alert-sheet';
+import { ArrivalRow, NextArrival, type Reminder } from './arrival-times';
 import { DataCredits } from './data-credits';
 import { BackIcon } from './icons';
 import { SaveButton } from './save-button';
@@ -15,6 +19,8 @@ import { StopsMap } from './stops-map';
 import { StopKind } from './ui';
 
 const STOP_ZOOM = 16;
+/** A bus closer than this has no reminder: the shortest walk is a minute, plus one to get ready. */
+const SHORTEST_NOTICE_SECONDS = 120;
 
 /** The arrivals of a stop under a small map, counting down every second. */
 export function ArrivalsBoard({
@@ -107,6 +113,8 @@ export function ArrivalsBoard({
           </>
         ) : (
           <TimetableArrivals
+            stopId={stop.id}
+            serverNow={serverNow}
             next={next}
             rest={rest}
             updated={updated}
@@ -124,8 +132,13 @@ export function ArrivalsBoard({
   );
 }
 
-/** The next arrival as a countdown, then the others, for a bus stop or a station. */
+/**
+ * The next arrival as a countdown, then the others, for a bus stop or a station. Each bus can
+ * have a "time to leave" alert.
+ */
 function TimetableArrivals({
+  stopId,
+  serverNow,
   next,
   rest,
   updated,
@@ -133,6 +146,8 @@ function TimetableArrivals({
   stale,
   secondsUntil,
 }: {
+  stopId: string;
+  serverNow: number;
   next: Arrival | undefined;
   rest: Arrival[];
   updated: React.ReactNode;
@@ -140,10 +155,38 @@ function TimetableArrivals({
   stale: boolean;
   secondsUntil: (arrival: Arrival) => number;
 }) {
+  const alerts = useAlerts();
+  /** The key of the arrival whose sheet is open. */
+  const [openKey, setOpenKey] = useState<string | null>(null);
+
+  const findAlert = (arrival: Arrival) => {
+    const bus = busOf(arrival, stopId);
+    return { bus, alert: bus ? alerts.find((alert) => isSameBus(alert, bus)) : undefined };
+  };
+  const reminderOf = (arrival: Arrival): Reminder | undefined => {
+    const { bus, alert } = findAlert(arrival);
+    const isLate = secondsUntil(arrival) < SHORTEST_NOTICE_SECONDS;
+    // Without a connection a new alert has no way to the server.
+    if (!bus || (!alert && (isLate || stale))) return undefined;
+    return {
+      label: alert ? formatLeave(leaveTime(arrival, alert.walkMinutes), serverNow) : null,
+      onOpen: () => setOpenKey(arrivalKey(arrival)),
+    };
+  };
+  const reminders = rest.map(reminderOf);
+
+  const open = [...(next ? [next] : []), ...rest].find((each) => arrivalKey(each) === openKey);
+  const { bus, alert } = open ? findAlert(open) : {};
+
   return (
     <>
       {next ? (
-        <NextArrival arrival={next} seconds={secondsUntil(next)} stale={stale} />
+        <NextArrival
+          arrival={next}
+          seconds={secondsUntil(next)}
+          stale={stale}
+          reminder={reminderOf(next)}
+        />
       ) : (
         <p className="rounded-2xl bg-surface p-4 text-[15px]">{empty}</p>
       )}
@@ -155,17 +198,30 @@ function TimetableArrivals({
 
       {rest.length > 0 ? (
         <ul className="-mt-1.5 flex flex-col">
-          {rest.map((arrival) => (
+          {rest.map((arrival, index) => (
             <ArrivalRow
               key={arrivalKey(arrival)}
               arrival={arrival}
               seconds={secondsUntil(arrival)}
               stale={stale}
+              reminder={reminders[index]}
+              alignTime={reminders.some(Boolean)}
             />
           ))}
         </ul>
       ) : (
         !stale && <p className="text-sm text-muted">No other arrivals in the next two hours.</p>
+      )}
+
+      {open && bus && (
+        <AlertSheet
+          bus={bus}
+          arrival={open}
+          alert={alert}
+          stale={stale}
+          serverNow={serverNow}
+          onClose={() => setOpenKey(null)}
+        />
       )}
     </>
   );
