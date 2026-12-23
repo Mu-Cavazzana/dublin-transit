@@ -28,10 +28,12 @@ one. Journey planning, fares, Irish Rail and user accounts are out of scope for 
 ## Quick start
 
 To run the whole app with Docker alone, see [Self-hosting](docs/self-hosting.md). To work on the
-code, you need Node.js 24 and Docker with Docker Compose:
+code, you need Git, Node.js 24 and Docker with Docker Compose:
 
 ```bash
-# 1. Create your settings file, then edit it: see the notes below
+# 1. Get the code and create your settings file, then edit it: see the notes below
+git clone https://github.com/Mu-Cavazzana/dublin-transit.git
+cd dublin-transit
 cp .env.example .env
 
 # 2. Start PostgreSQL and Redis
@@ -41,7 +43,7 @@ docker compose up -d
 npm install
 npm run prisma:deploy -w apps/api
 
-# 4. Download and import the timetable (about a minute)
+# 4. Download and import the timetable (about two minutes)
 npm run gtfs:import -w apps/api
 
 # 5. Start the API and, in another terminal, the web app
