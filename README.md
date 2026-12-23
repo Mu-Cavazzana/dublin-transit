@@ -78,7 +78,8 @@ Then open http://localhost:3001.
 
 - **Backend:** TypeScript, NestJS, Prisma, PostgreSQL, Redis
 - **Frontend:** Next.js, React, Tailwind CSS, MapLibre GL JS
-- **Tooling:** Docker Compose, Caddy, Jest, Vitest, Testing Library, ESLint, Prettier, GitHub Actions
+- **Tooling:** Docker Compose, Caddy, Jest, Vitest, Testing Library, Playwright, ESLint, Prettier,
+  GitHub Actions
 
 ```text
 apps/api            NestJS API, timetable importer and realtime worker
@@ -96,12 +97,18 @@ docs                Self-hosting and API guides
 | `npm run typecheck`                  | Check the types                                        |
 | `npm test`                           | Run the unit tests                                     |
 | `npm run test:e2e -w apps/api`       | Run the API end-to-end tests                           |
+| `npm run test:e2e -w apps/web`       | Build everything and run the browser tests             |
 | `npm run build`                      | Build everything                                       |
 | `npm run prisma:migrate -w apps/api` | Create a migration after a change to the Prisma schema |
 
 The end-to-end tests need PostgreSQL and Redis running. They use their own database,
 `dublin_transit_test`, and Redis database 1, so they never touch your imported timetable. To use
 other servers, set `TEST_DATABASE_URL` (its name must end with `_test`) or `TEST_REDIS_URL`.
+
+The browser tests use the whole app in Chromium, with a small timetable and live times of their own.
+They also need PostgreSQL and Redis, where they have their own databases, and ports 3000 to 3002, so
+stop `npm run dev` first. Before the first run, and after an update of Playwright, install its
+browser with `npx playwright install --no-shell chromium`.
 
 ## Data sources
 
