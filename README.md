@@ -4,7 +4,7 @@
 
 A real-time dashboard for Dublin Bus and Luas arrivals. Search a stop, see the next departures
 counting down, save your favourite stops, and get a notification when it is time to leave for a
-bus.
+bus or a tram.
 
 > **Status:** work in progress. Milestones v0.1 to v0.4 (Luas) are done; v1.0 is next.
 > Target for v1.0 is **17 January 2027**.
@@ -15,9 +15,9 @@ bus.
 - **Live arrivals:** the next buses and trams, with a countdown that refreshes every 30 seconds.
   Without live data it shows the timetable.
 - **Luas:** the trams in each direction, with the line's service message.
-- **"Time to leave" alert:** pick a bus and say how long you walk to the stop. A notification tells
-  you when to go, even with the app closed. It follows the live times, and says so if the bus is
-  cancelled.
+- **"Time to leave" alert:** pick a bus or a tram and say how long you walk to the stop. A
+  notification tells you when to go, even with the app closed. It follows the live times, and says
+  so if a bus is cancelled.
 - **Saved stops:** kept on your device, with no account.
 - **Installable:** on a phone or computer it opens like any other app. Without a connection it shows
   the last known times of your saved stops.
