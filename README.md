@@ -6,8 +6,18 @@ A real-time dashboard for Dublin Bus and Luas arrivals. Search a stop, see the n
 counting down, save your favourite stops, and get a notification when it is time to leave for a
 bus or a tram.
 
-> **Status:** work in progress. Milestones v0.1 to v0.4 (Luas) are done; v1.0 is next.
-> Target for v1.0 is **17 January 2027**.
+![The home page on a computer: the live times of three saved stops, next to a map of the bus and Luas stops in the centre of Dublin](docs/images/home.webp)
+
+<p align="center">
+  <img src="docs/images/stop.webp" width="31%" alt="The page of a bus stop: the next buses count down, one of them with an alert that says when to leave">
+  &nbsp;
+  <img src="docs/images/alert.webp" width="31%" alt="Setting an alert for a bus: how long you walk to the stop, and when to leave">
+  &nbsp;
+  <img src="docs/images/luas.webp" width="31%" alt="The page of a Luas stop: the next trams in each direction">
+</p>
+
+There is no public site: you run your own copy with Docker, on your computer or on a server. See
+[Self-hosting](docs/self-hosting.md).
 
 ## What it does
 
@@ -23,15 +33,17 @@ bus or a tram.
   the last known times of your saved stops.
 
 The code is open and the data is free. The NTA API key stays on the server, so users never need
-one. Journey planning, fares, Irish Rail and user accounts are out of scope for v1.0.
+one. Journey planning, fares, Irish Rail and user accounts are out of scope.
 
 ## Quick start
 
 To run the whole app with Docker alone, see [Self-hosting](docs/self-hosting.md). To work on the
-code, you need Node.js 24 and Docker with Docker Compose:
+code, you need Git, Node.js 24 and Docker with Docker Compose:
 
 ```bash
-# 1. Create your settings file, then edit it: see the notes below
+# 1. Get the code and create your settings file, then edit it: see the notes below
+git clone https://github.com/Mu-Cavazzana/dublin-transit.git
+cd dublin-transit
 cp .env.example .env
 
 # 2. Start PostgreSQL and Redis
@@ -41,7 +53,7 @@ docker compose up -d
 npm install
 npm run prisma:deploy -w apps/api
 
-# 4. Download and import the timetable (about a minute)
+# 4. Download and import the timetable (about two minutes)
 npm run gtfs:import -w apps/api
 
 # 5. Start the API and, in another terminal, the web app
@@ -71,7 +83,7 @@ Then open http://localhost:3001.
       `GET /stops/:id/arrivals`, with unit tests.
 - [x] **v0.3 Web app:** Next.js frontend with stop search, map, favourites and a live countdown.
 - [x] **v0.4 Luas:** next trams per Luas stop from the Luas real-time forecasting API.
-- [ ] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests and a Docker
+- [x] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests and a Docker
       Compose setup that runs the whole app on your own computer or server.
 
 ## Tech stack

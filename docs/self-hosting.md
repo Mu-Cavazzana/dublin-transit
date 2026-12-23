@@ -4,7 +4,7 @@ How to run your own copy, on your computer or on a server, and keep it up to dat
 
 ## What you need
 
-- Docker with Docker Compose
+- Git, and Docker with Docker Compose
 - About 6 GB of free disk space. Building the app takes about 4 GB. The timetable of Dublin takes
   about 600 MB, and an import needs room for a second copy while it runs. All of Ireland takes
   about twice that.
@@ -14,7 +14,9 @@ How to run your own copy, on your computer or on a server, and keep it up to dat
 ## Set it up
 
 ```bash
-# 1. Create your settings file, then edit it: see the settings below
+# 1. Get the code and create your settings file, then edit it: see the settings below
+git clone https://github.com/Mu-Cavazzana/dublin-transit.git
+cd dublin-transit
 cp .env.example .env
 
 # 2. Build and start everything (a few minutes the first time)
@@ -272,7 +274,7 @@ You need Node.js 24 (see `.nvmrc`). Here Docker runs only PostgreSQL and Redis, 
 open and their own data, apart from the setup above:
 
 ```bash
-# 1. Create your settings file, if you have none yet
+# 1. In the folder of the project, create your settings file, if you have none yet
 cp .env.example .env
 
 # 2. Start PostgreSQL and Redis

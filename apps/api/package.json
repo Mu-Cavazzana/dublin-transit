@@ -1,6 +1,6 @@
 {
   "name": "@dublin-transit/api",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "NestJS API for the Dublin Transit dashboard",
   "license": "MIT",
