@@ -82,8 +82,8 @@ back to normal by itself.
 
 ### Get "time to leave" alerts
 
-On the page of a stop, tap a bus, say how long you walk to the stop and tap **Remind me**. There is
-nothing to set up: the server makes its own keys for the notifications.
+On the page of a stop, tap a bus or a tram, say how long you walk to the stop and tap **Remind
+me**. There is nothing to set up: the server makes its own keys for the notifications.
 
 - They work at the same addresses as the [installed app](#install-the-app). An iPhone or iPad needs
   the app on the Home Screen, and iOS 16.4 or later. Other devices also get them from the browser.

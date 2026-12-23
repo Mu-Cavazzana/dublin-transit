@@ -1,5 +1,6 @@
 import type { Arrival, ArrivalRoute, LuasLine, StopArrivals } from '@dublin-transit/contract';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { tramTime } from '../luas/find-tram';
 import { type CachedForecast, LuasForecastService } from '../luas/luas-forecast.service';
 import { lineOf } from '../luas/luas-line';
 import { PrismaService } from '../prisma/prisma.service';
@@ -162,7 +163,7 @@ export class ArrivalsService {
   ): Promise<Arrival[]> {
     const route = await this.luasRoute(line);
     return forecast.trams
-      .map((tram) => ({ tram, expectedTime: forecast.fetchedAt + tram.dueMinutes * 60 }))
+      .map((tram) => ({ tram, expectedTime: tramTime(forecast, tram) }))
       .sort((a, b) => a.expectedTime - b.expectedTime)
       .slice(0, limit)
       .map(({ tram, expectedTime }) => ({

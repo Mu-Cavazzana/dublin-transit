@@ -26,10 +26,14 @@ interface ArrivalProps {
 }
 
 /** What a screen reader says for the button of a reminder. */
-function describeReminder({ label }: Reminder, { route, headsign, expectedArrival }: Arrival) {
+function describeReminder(
+  { label }: Reminder,
+  { route, headsign, direction, expectedArrival }: Arrival,
+) {
+  const name = `${route.shortName ?? route.id}${direction ? ' tram' : ''}`;
   const destination = headsign ? ` to ${headsign}` : '';
-  const bus = `the ${route.shortName ?? route.id}${destination} at ${formatClock(expectedArrival)}`;
-  return `${label ?? 'Remind me when to leave'} for ${bus}`;
+  const time = formatClock(expectedArrival);
+  return `${label ?? 'Remind me when to leave'} for the ${name}${destination} at ${time}`;
 }
 
 /** The next arrival, large, with a countdown. */

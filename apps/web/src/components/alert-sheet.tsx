@@ -13,7 +13,7 @@ import {
   setAlert,
   unsetAlert,
 } from '@/lib/alerts';
-import type { AlertBus } from '@/lib/arrivals';
+import type { AlertRide } from '@/lib/arrivals';
 import { describeStatus, formatClock, formatLeave, formatWhen } from '@/lib/format';
 import type { KeptAlert } from '@/lib/kept-alerts';
 import { ChevronIcon, CloseIcon } from './icons';
@@ -22,18 +22,18 @@ import { RouteBadge } from './ui';
 const WALKS = Array.from({ length: MAX_WALK_MINUTES }, (_, index) => index + 1);
 
 interface AlertSheetProps {
-  /** The bus, as the server knows it. */
-  bus: AlertBus;
+  /** The bus or tram, as the server knows it. */
+  ride: AlertRide;
   arrival: Arrival;
-  /** The alert that this device already has for the bus. */
+  /** The alert that this device already has for it. */
   alert: KeptAlert | undefined;
   stale: boolean;
   serverNow: number;
   onClose: () => void;
 }
 
-/** Sets, changes or cancels the "time to leave" alert of a bus. */
-export function AlertSheet({ bus, arrival, alert, stale, serverNow, onClose }: AlertSheetProps) {
+/** Sets, changes or cancels the "time to leave" alert of a bus or tram. */
+export function AlertSheet({ ride, arrival, alert, stale, serverNow, onClose }: AlertSheetProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
 
@@ -78,14 +78,20 @@ export function AlertSheet({ bus, arrival, alert, stale, serverNow, onClose }: A
             <CloseIcon size={18} />
           </button>
         </div>
-        <AlertForm bus={bus} arrival={arrival} alert={alert} serverNow={serverNow} onDone={close} />
+        <AlertForm
+          ride={ride}
+          arrival={arrival}
+          alert={alert}
+          serverNow={serverNow}
+          onDone={close}
+        />
       </div>
     </dialog>
   );
 }
 
 function AlertForm({
-  bus,
+  ride,
   arrival,
   alert,
   serverNow,
@@ -105,6 +111,7 @@ function AlertForm({
   const wait = formatWhen((leaveAt - serverNow) / 1000, new Date(leaveAt).toISOString());
   const isLate = leaveAt <= serverNow;
   const isSame = walkMinutes === alert?.walkMinutes;
+  const vehicle = 'tripId' in ride ? 'bus' : 'tram';
 
   /** Runs a change, then closes the sheet or says what went wrong. */
   const run = async (change: Promise<void>) => {
@@ -121,7 +128,7 @@ function AlertForm({
   };
   const save = () => {
     keepWalkMinutes(walkMinutes);
-    void run(setAlert({ ...bus, walkMinutes }));
+    void run(setAlert({ ...ride, walkMinutes }, alert?.id));
   };
 
   return (
@@ -146,7 +153,7 @@ function AlertForm({
 
       {isLate && !isSame ? (
         <p className="text-[15px] text-danger">
-          Too late for a {walkMinutes} min walk: this bus is almost here.
+          Too late for a {walkMinutes} min walk: this {vehicle} is almost here.
         </p>
       ) : (
         <div className="flex flex-col gap-0.5">
@@ -161,8 +168,8 @@ function AlertForm({
             )}
           </p>
           <p className="text-[15px] text-muted">
-            You get a notification then, even with the app closed. If the bus runs late or early,
-            the time follows it.
+            You get a notification then, even with the app closed. If the {vehicle} runs late or
+            early, the time follows it.
           </p>
         </div>
       )}
@@ -208,7 +215,7 @@ const HELP: Record<Exclude<AlertSupport, 'ready'>, { title: string; text: string
   },
   'not-installed': {
     title: 'First, add the app to your Home Screen',
-    text: 'On an iPhone or iPad, only apps on the Home Screen can send notifications. In Safari, tap Share, then Add to Home Screen. Open the app from there and find this bus again.',
+    text: 'On an iPhone or iPad, only apps on the Home Screen can send notifications. In Safari, tap Share, then Add to Home Screen. Open the app from there and come back to this stop.',
   },
   outdated: {
     title: 'Your iPhone or iPad needs an update',

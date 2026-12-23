@@ -58,12 +58,12 @@ export default function CreditsPage() {
           of this site deletes everything.
         </Item>
         <Item title="“Time to leave” alerts">
-          When you ask for one, the server keeps the bus, the stop, how long you walk and the
-          address that your browser gives for notifications, which does not say who you are. It
+          When you ask for one, the server keeps the bus or tram, the stop, how long you walk and
+          the address that your browser gives for notifications, which does not say who you are. It
           deletes all of this when it sends the notification, when you cancel the alert or when the
-          bus is gone. Google, Apple, Mozilla or Microsoft, depending on your browser, delivers the
-          notification encrypted and cannot read it. This browser remembers your alerts until they
-          are over, and how long your last walk was.
+          bus or tram is gone. Google, Apple, Mozilla or Microsoft, depending on your browser,
+          delivers the notification encrypted and cannot read it. This browser remembers your alerts
+          until they are over, and how long your last walk was.
         </Item>
         <Item title="Your location">
           The app asks for it only when you tap Nearby or the location button. The map then moves to

@@ -9,6 +9,7 @@ own copy with Docker, it is at `/api` in the address of the web app, such as
 | [`GET /stops`](#get-stops)                        | Lists stops, by search or by map area            |
 | [`GET /stops/:id/arrivals`](#get-stopsidarrivals) | Lists the next arrivals at a stop                |
 | [`POST /alerts`](#post-alerts)                    | Asks for a notification when it is time to leave |
+| [`GET /alerts/:id`](#get-alertsid)                | Says when to leave, by the live times of now     |
 | [`DELETE /alerts/:id`](#delete-alertsid)          | Cancels it                                       |
 | [`GET /alerts/key`](#get-alertskey)               | Gives the key that browsers need to subscribe    |
 | [`GET /health`](#get-health)                      | Says whether everything works                    |
@@ -183,9 +184,9 @@ forecast instead of the timetable:
 
 ## POST /alerts
 
-Asks for a "time to leave" alert: a notification when it is time to walk to the stop for a bus. The
-server sends it with [Web Push](https://web.dev/articles/push-notifications-overview), so it
-arrives with the app closed. The body is JSON:
+Asks for a "time to leave" alert: a notification when it is time to walk to the stop for a bus or a
+tram. The server sends it with [Web Push](https://web.dev/articles/push-notifications-overview), so it
+arrives with the app closed. The body is JSON, here for a bus:
 
 ```json
 {
@@ -203,12 +204,27 @@ arrives with the app closed. The body is JSON:
 | Field              | Description                                                                         |
 | ------------------ | ----------------------------------------------------------------------------------- |
 | `stopId`           | The stop, as in `GET /stops/:id/arrivals`.                                          |
-| `tripId`           | The bus, from its arrival there.                                                    |
+| `tripId`           | The bus, from its arrival there. For a tram, see below.                             |
 | `scheduledArrival` | Also from that arrival: the same trip runs on many days.                            |
 | `walkMinutes`      | How long it takes to get to the stop, from 1 to 60.                                 |
 | `subscription`     | Where to send the notification: what `PushSubscription.toJSON()` gives in browsers. |
 
-The answer is `201`, with the time to leave as known now, and the `id` that cancels the alert:
+A tram of a live Luas forecast has no `tripId` and no `scheduledArrival`. Send these three instead,
+as its arrival has them:
+
+```json
+{
+  "stopId": "8220GA00074",
+  "direction": "outbound",
+  "headsign": "Brides Glen",
+  "expectedArrival": "2026-12-21T18:25:53.000Z",
+  "walkMinutes": 5,
+  "subscription": { "...": "as above" }
+}
+```
+
+The answer is `201`, with the time to leave as known now, and the `id` that reads and cancels the
+alert:
 
 ```json
 {
@@ -224,12 +240,25 @@ How it works:
   seconds and sends the notification up to 30 seconds early rather than late. If the live times
   stop, it keeps the last known delay.
 - If the bus is canceled, or will not stop there, the notification says so at once.
-- An alert is for one bus on one day, and is deleted as soon as it is sent. Asking again for the
-  same bus replaces the alert, for example to change `walkMinutes`.
-- Each device can have 5 alerts, for buses due in the next two hours. Trams have none yet.
+- An alert is for one bus or tram on one day, and is deleted as soon as it is sent. Asking again for
+  the same one replaces the alert, for example to change `walkMinutes`.
+- Each device can have 5 alerts, for buses due in the next two hours and trams in the live forecast.
 - The server sends notifications only to the push services of the known browsers: Chrome, Edge,
   Firefox, Safari and the ones made from them. Otherwise anyone could use it to call other sites.
-- If the push service is down, the server tries again every 30 seconds until the bus is gone.
+- If the push service is down, the server tries again every 30 seconds until the bus or tram
+  is gone.
+
+Trams work a little differently, because a Luas forecast does not name them:
+
+- The server follows a tram by its time. In each new forecast it is the one in the same direction,
+  to the same destination, whose time is the closest to the last one, and at most 3 minutes away.
+- A forecast can leave a tram out for a while. Until it is back, and while the Luas API is down, the
+  last known time applies. A forecast does not say that a tram is canceled either, so the
+  notification comes at that time.
+- All the alerts for one stop share one call to the Luas API every 30 seconds. Without alerts there
+  is none.
+- While `GET /stops/:id/arrivals` has the trams of the timetable (`"source": "timetable"`), they
+  cannot have an alert.
 
 The service worker of the page receives this, encrypted on the way:
 
@@ -244,7 +273,14 @@ The service worker of the page receives this, encrypted on the way:
 }
 ```
 
-`type` is `leave`, `canceled` or `skipped`.
+`type` is `leave`, `canceled` or `skipped`. Trams only have `leave`, and their `route` is the name of
+the line, such as `Green Line`.
+
+## GET /alerts/:id
+
+Says when to leave by the live times of now, with the same fields as the answer to `POST /alerts`.
+A page needs it to tell the tram of an alert from the others, as their times change. The answer is
+`404` once the alert is over: sent, canceled or replaced.
 
 ## DELETE /alerts/:id
 
@@ -308,12 +344,13 @@ Except for `/health`, errors have a `message` that says what is wrong:
 }
 ```
 
-| Status | When                                                                                            |
-| ------ | ----------------------------------------------------------------------------------------------- |
-| `400`  | A parameter or a field is missing, repeated or not valid.                                       |
-| `404`  | The stop, or the bus of an alert, does not exist in the imported timetable.                     |
-| `409`  | An alert makes no sense now: the bus was canceled, it is too late, or the device has 5 already. |
-| `429`  | Too many requests: see the limit below.                                                         |
+| Status | When                                                                                                |
+| ------ | --------------------------------------------------------------------------------------------------- |
+| `400`  | A parameter or a field is missing, repeated or not valid.                                           |
+| `404`  | The stop or the bus is not in the timetable, the tram is not in the forecast, or the alert is over. |
+| `409`  | An alert makes no sense now: the bus was canceled, it is too late, or the device has 5 already.     |
+| `429`  | Too many requests: see the limit below.                                                             |
+| `503`  | An alert for a tram, while the Luas API is down.                                                    |
 
 ## Request limit
 

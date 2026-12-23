@@ -1,15 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
-import { useAlerts } from '@/hooks/use-alerts';
+import { useMemo } from 'react';
 import { useNow } from '@/hooks/use-now';
 import { usePageTitle } from '@/hooks/use-page-title';
-import { leaveTime } from '@/lib/alerts';
+import { useReminders } from '@/hooks/use-reminders';
 import { type Arrival, arrivalKey, type LuasDirection, type StopArrivals } from '@/lib/api';
-import { busOf, canBoard, emptyMessage, stillExpected } from '@/lib/arrivals';
-import { DIRECTION_NAMES, formatAge, formatLeave, isNormalService } from '@/lib/format';
-import { isSameBus } from '@/lib/kept-alerts';
+import { canBoard, emptyMessage, stillExpected } from '@/lib/arrivals';
+import { DIRECTION_NAMES, formatAge, isNormalService } from '@/lib/format';
 import { AlertSheet } from './alert-sheet';
 import { ArrivalRow, NextArrival, type Reminder } from './arrival-times';
 import { DataCredits } from './data-credits';
@@ -19,10 +17,11 @@ import { StopsMap } from './stops-map';
 import { StopKind } from './ui';
 
 const STOP_ZOOM = 16;
-/** A bus closer than this has no reminder: the shortest walk is a minute, plus one to get ready. */
-const SHORTEST_NOTICE_SECONDS = 120;
 
-/** The arrivals of a stop under a small map, counting down every second. */
+/**
+ * The arrivals of a stop under a small map, counting down every second. Each bus or tram can have
+ * a "time to leave" alert.
+ */
 export function ArrivalsBoard({
   data,
   receivedAt,
@@ -44,6 +43,7 @@ export function ArrivalsBoard({
   const rest = upcoming.filter((arrival) => arrival !== next);
   const { stop, luas } = data;
   usePageTitle(stop.name);
+  const { reminderOf, open, close } = useReminders(data, { arrivals: upcoming, serverNow, stale });
   // A live Luas forecast splits the trams by direction; the timetable fallback does not.
   const byDirection = luas?.source === 'forecast';
   const empty = emptyMessage(luas, stale);
@@ -108,19 +108,19 @@ export function ArrivalsBoard({
                 empty={empty}
                 stale={stale}
                 secondsUntil={secondsUntil}
+                reminderOf={reminderOf}
               />
             ))}
           </>
         ) : (
           <TimetableArrivals
-            stopId={stop.id}
-            serverNow={serverNow}
             next={next}
             rest={rest}
             updated={updated}
             empty={empty}
             stale={stale}
             secondsUntil={secondsUntil}
+            reminderOf={reminderOf}
           />
         )}
 
@@ -128,56 +128,31 @@ export function ArrivalsBoard({
           <DataCredits />
         </div>
       </div>
+
+      {open && <AlertSheet {...open} stale={stale} serverNow={serverNow} onClose={close} />}
     </main>
   );
 }
 
-/**
- * The next arrival as a countdown, then the others, for a bus stop or a station. Each bus can
- * have a "time to leave" alert.
- */
+/** The next arrival as a countdown, then the others, for a bus stop or a station. */
 function TimetableArrivals({
-  stopId,
-  serverNow,
   next,
   rest,
   updated,
   empty,
   stale,
   secondsUntil,
+  reminderOf,
 }: {
-  stopId: string;
-  serverNow: number;
   next: Arrival | undefined;
   rest: Arrival[];
   updated: React.ReactNode;
   empty: string;
   stale: boolean;
   secondsUntil: (arrival: Arrival) => number;
+  reminderOf: (arrival: Arrival) => Reminder | undefined;
 }) {
-  const alerts = useAlerts();
-  /** The key of the arrival whose sheet is open. */
-  const [openKey, setOpenKey] = useState<string | null>(null);
-
-  const findAlert = (arrival: Arrival) => {
-    const bus = busOf(arrival, stopId);
-    return { bus, alert: bus ? alerts.find((alert) => isSameBus(alert, bus)) : undefined };
-  };
-  const reminderOf = (arrival: Arrival): Reminder | undefined => {
-    const { bus, alert } = findAlert(arrival);
-    const isLate = secondsUntil(arrival) < SHORTEST_NOTICE_SECONDS;
-    // Without a connection a new alert has no way to the server.
-    if (!bus || (!alert && (isLate || stale))) return undefined;
-    return {
-      label: alert ? formatLeave(leaveTime(arrival, alert.walkMinutes), serverNow) : null,
-      onOpen: () => setOpenKey(arrivalKey(arrival)),
-    };
-  };
   const reminders = rest.map(reminderOf);
-
-  const open = [...(next ? [next] : []), ...rest].find((each) => arrivalKey(each) === openKey);
-  const { bus, alert } = open ? findAlert(open) : {};
-
   return (
     <>
       {next ? (
@@ -212,17 +187,6 @@ function TimetableArrivals({
       ) : (
         !stale && <p className="text-sm text-muted">No other arrivals in the next two hours.</p>
       )}
-
-      {open && bus && (
-        <AlertSheet
-          bus={bus}
-          arrival={open}
-          alert={alert}
-          stale={stale}
-          serverNow={serverNow}
-          onClose={() => setOpenKey(null)}
-        />
-      )}
     </>
   );
 }
@@ -234,14 +198,17 @@ function DirectionSection({
   empty,
   stale,
   secondsUntil,
+  reminderOf,
 }: {
   direction: LuasDirection;
   arrivals: Arrival[];
   empty: string;
   stale: boolean;
   secondsUntil: (arrival: Arrival) => number;
+  reminderOf: (arrival: Arrival) => Reminder | undefined;
 }) {
   const [first, ...others] = arrivals;
+  const reminders = others.map(reminderOf);
   const { title, detail } = DIRECTION_NAMES[direction];
   const headingId = `direction-${direction}`;
   return (
@@ -254,15 +221,24 @@ function DirectionSection({
       </div>
       {first ? (
         <>
-          <NextArrival arrival={first} seconds={secondsUntil(first)} stale={stale} />
+          <NextArrival
+            arrival={first}
+            seconds={secondsUntil(first)}
+            stale={stale}
+            reminder={reminderOf(first)}
+          />
           {others.length > 0 && (
             <ul className="flex flex-col">
-              {others.map((arrival) => (
+              {others.map((arrival, index) => (
                 <ArrivalRow
-                  key={arrivalKey(arrival)}
+                  // The time of a tram changes with every forecast. As a key it would make a new
+                  // row each time, and take the focus away from its button.
+                  key={index}
                   arrival={arrival}
                   seconds={secondsUntil(arrival)}
                   stale={stale}
+                  reminder={reminders[index]}
+                  alignTime={reminders.some(Boolean)}
                 />
               ))}
             </ul>

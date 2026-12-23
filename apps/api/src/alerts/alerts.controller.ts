@@ -30,10 +30,16 @@ export class AlertsController {
     return { publicKey };
   }
 
-  /** Asks for a notification when it is time to leave for a bus. */
+  /** Asks for a notification when it is time to leave for a bus or a tram. */
   @Post()
   create(@Body({ schema: newAlertSchema, pipes: [bodyPipe] }) alert: NewAlert): Promise<Alert> {
     return this.alerts.create(alert);
+  }
+
+  /** When the bus or tram of an alert arrives now. A page needs it to tell its tram from the others. */
+  @Get(':id')
+  find(@Param('id', ParseUUIDPipe) id: string): Promise<Alert> {
+    return this.alerts.find(id);
   }
 
   /** Cancels an alert. It may be over already, and then there is nothing to do. */

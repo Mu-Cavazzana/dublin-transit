@@ -8,6 +8,7 @@ export function fakeCaches() {
       return Promise.resolve({
         put: (path: string, response: Response) => Promise.resolve(void cache.set(path, response)),
         delete: (path: string) => Promise.resolve(cache.delete(path)),
+        match: (path: string) => Promise.resolve(cache.get(path)?.clone()),
         matchAll: () => Promise.resolve([...cache.values()].map((response) => response.clone())),
       });
     },

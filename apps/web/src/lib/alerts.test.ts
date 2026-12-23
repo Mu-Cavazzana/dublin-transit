@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakePush, removeFakePush } from '@/testing/fake-push';
 import {
   alertSupport,
+  followTrams,
   keepWalkMinutes,
   readWalkMinutes,
   setAlert,
@@ -134,7 +135,15 @@ describe('setAlert', () => {
     await setAlert({ ...bus, tripId: 'T2' });
 
     expect(push.subscribed).toEqual([KEY, OTHER_KEY]);
-    expect((await readAlerts()).map(({ tripId }) => tripId)).toEqual(['T2']);
+    expect(await readAlerts()).toEqual([expect.objectContaining({ tripId: 'T2' })]);
+  });
+
+  it('puts it in the place of the one that this device had', async () => {
+    await setAlert(bus);
+    const [{ id }] = await readAlerts();
+    await setAlert({ ...bus, walkMinutes: 8 }, id);
+
+    expect(await readAlerts()).toEqual([expect.objectContaining({ walkMinutes: 8 })]);
   });
 
   it.each([
@@ -197,6 +206,74 @@ describe('setAlert', () => {
       await expect(unsetAlert('a')).rejects.toThrow('Could not cancel the alert. Try again.');
       expect(await readAlerts()).toHaveLength(1);
     });
+  });
+});
+
+describe('followTrams', () => {
+  const tram = (id: string, stopId = 'RANELAGH') => ({
+    id,
+    stopId,
+    direction: 'outbound' as const,
+    headsign: 'Brides Glen',
+    expectedArrival: '2026-12-21T22:55:00.000Z',
+    walkMinutes: 5,
+  });
+  let answers: Record<string, () => Response>;
+  let asked: string[];
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-21T22:40:00Z') });
+    fakePush();
+    answers = {};
+    asked = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      const id = new URL(url).pathname.replace('/alerts/', '');
+      asked.push(id);
+      return answers[id]
+        ? Promise.resolve(answers[id]())
+        : Promise.reject(new TypeError('Failed to fetch'));
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    removeFakePush();
+  });
+
+  it('learns from the server when the trams at a stop arrive now', async () => {
+    const expectedArrival = '2026-12-21T23:02:00.000Z';
+    answers.a = () => Response.json({ id: 'a', expectedArrival, leaveAt: expectedArrival });
+    await keepAlert(tram('a'));
+    await keepAlert(tram('elsewhere', 'SANDYFORD'));
+    await keepAlert({ ...bus, id: 'bus', stopId: 'RANELAGH' });
+
+    await followTrams('RANELAGH');
+
+    expect(asked).toEqual(['a']);
+    expect((await readAlerts()).find(({ id }) => id === 'a')).toEqual({
+      ...tram('a'),
+      expectedArrival,
+    });
+  });
+
+  it('forgets an alert that is over', async () => {
+    answers.a = () => Response.json({ message: 'This alert is over' }, { status: 404 });
+    await keepAlert(tram('a'));
+
+    await followTrams('RANELAGH');
+
+    expect(await readAlerts()).toEqual([]);
+  });
+
+  it('keeps the last time that is known without an answer', async () => {
+    answers.b = () => new Response(null, { status: 502 });
+    await keepAlert(tram('a'));
+    await keepAlert(tram('b'));
+
+    await followTrams('RANELAGH');
+
+    expect(await readAlerts()).toEqual([tram('a'), tram('b')]);
   });
 });
 

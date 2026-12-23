@@ -3,10 +3,12 @@ import {
   type Arrival,
   cancelAlert,
   createAlert,
+  getAlert,
   getAlertKey,
   type NewAlert,
 } from './api';
-import { forgetAlert, forgetAllAlerts, keepAlert } from './kept-alerts';
+import type { AlertRide } from './arrivals';
+import { forgetAlert, forgetAllAlerts, keepAlert, readAlerts, updateAlert } from './kept-alerts';
 
 /** "Time to leave" alerts: what this browser needs to get their notifications. */
 
@@ -45,10 +47,13 @@ export class AlertError extends Error {
 export const SUBSCRIBE_TIMEOUT_MS = 15_000;
 
 /**
- * Asks the server for an alert, or changes the one for the same bus. Call it from a click: some
- * browsers only ask for permission then.
+ * Asks the server for an alert, in the place of the one that this device already has for the same
+ * bus or tram, if any. Call it from a click: some browsers only ask for permission then.
  */
-export async function setAlert(alert: Omit<NewAlert, 'subscription'>): Promise<void> {
+export async function setAlert(
+  alert: AlertRide & { walkMinutes: number },
+  replacedId?: string,
+): Promise<void> {
   if ((await Notification.requestPermission()) !== 'granted') {
     throw new AlertError('Allow notifications to get the alert.');
   }
@@ -56,12 +61,12 @@ export async function setAlert(alert: Omit<NewAlert, 'subscription'>): Promise<v
     const { publicKey } = await getAlertKey();
     const subscription = await subscribe(publicKey);
     const { id } = await createAlert({ ...alert, subscription });
-    await keepAlert({ ...alert, id });
+    await keepAlert({ ...alert, id }, replacedId);
   } catch (error) {
     if (error instanceof AlertError) {
       throw error;
     }
-    // The bus is gone or canceled, or the device has too many alerts: the API says which.
+    // The bus or tram is gone or canceled, or the device has too many alerts: the API says which.
     if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
       throw new AlertError(`${error.message}.`);
     }
@@ -77,6 +82,28 @@ export async function unsetAlert(id: string): Promise<void> {
     throw new AlertError('Could not cancel the alert. Try again.', { cause: error });
   }
   await forgetAlert(id);
+}
+
+/**
+ * Asks the server when the trams of the alerts at a stop arrive now. The page tells a tram from the
+ * others only by its time, and that can change a lot while the page is closed.
+ */
+export async function followTrams(stopId: string): Promise<void> {
+  const alerts = (await readAlerts()).filter((alert) => alert.stopId === stopId);
+  await Promise.all(
+    alerts.map(async (alert) => {
+      if ('tripId' in alert) return;
+      try {
+        const { expectedArrival } = await getAlert(alert.id);
+        await updateAlert({ ...alert, expectedArrival });
+      } catch (error) {
+        // Without a connection, the last time that is known stays.
+        if (error instanceof ApiError && error.status === 404) {
+          await forgetAlert(alert.id);
+        }
+      }
+    }),
+  );
 }
 
 /** Where the server can send notifications to this browser. */
@@ -117,7 +144,7 @@ function toBase64Url(bytes: ArrayBuffer | null): string {
     .replaceAll('=', '');
 }
 
-/** When to leave for a bus, in epoch milliseconds. The server works it out the same way. */
+/** When to leave for a bus or tram, in epoch milliseconds. The server works it out the same way. */
 export function leaveTime({ expectedArrival }: Arrival, walkMinutes: number): number {
   return Date.parse(expectedArrival) - walkMinutes * 60_000;
 }

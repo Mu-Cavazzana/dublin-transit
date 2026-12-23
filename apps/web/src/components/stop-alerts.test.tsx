@@ -39,13 +39,30 @@ const board = (arrivals: Arrival[]): StopArrivals => ({
   arrivals,
 });
 
+const LUAS = { id: 'G', shortName: 'Green', longName: null, type: 0 };
+
+/** A tram of a live forecast. */
+const tram = (minutes: number, headsign = 'Brides Glen'): Arrival =>
+  bus('Green', minutes, {
+    tripId: null,
+    route: LUAS,
+    headsign,
+    direction: 'outbound',
+    scheduledArrival: null,
+    delaySeconds: null,
+  });
+
 describe('time to leave alerts on the page of a stop', () => {
   let push: ReturnType<typeof fakePush>;
   let arrivals: Arrival[];
   let online: boolean;
   /** What the API answers to an alert that it refuses. */
   let refusal: string | null;
-  let posted: { walkMinutes: number; tripId: string }[];
+  let posted: { walkMinutes: number; tripId?: string }[];
+  /** Set at a Luas stop. */
+  let luas: StopArrivals['luas'];
+  /** When the server expects the tram of each alert. The others are over. */
+  let expected: Record<string, string>;
   let canceled: string[];
 
   beforeEach(() => {
@@ -60,6 +77,8 @@ describe('time to leave alerts on the page of a stop', () => {
     refusal = null;
     posted = [];
     canceled = [];
+    luas = null;
+    expected = {};
     vi.stubGlobal('fetch', (url: string, { method, body }: RequestInit) => {
       const { pathname } = new URL(url);
       if (!online) return Promise.reject(new TypeError('Failed to fetch'));
@@ -75,7 +94,15 @@ describe('time to leave alerts on the page of a stop', () => {
         canceled.push(pathname.replace('/alerts/', ''));
         return Promise.resolve(new Response(null, { status: 204 }));
       }
-      return Promise.resolve(Response.json(board(arrivals)));
+      if (pathname.startsWith('/alerts/')) {
+        const expectedArrival = expected[pathname.replace('/alerts/', '')];
+        return Promise.resolve(
+          expectedArrival
+            ? Response.json({ expectedArrival })
+            : Response.json({ message: 'This alert is over' }, { status: 404 }),
+        );
+      }
+      return Promise.resolve(Response.json({ ...board(arrivals), luas }));
     });
   });
 
@@ -280,10 +307,7 @@ describe('time to leave alerts on the page of a stop', () => {
       ['a bus that leaves no time to walk', bus('46A', 1.9)],
       ['a cancelled bus', bus('46A', 12, { status: 'canceled' })],
       ['a bus that will not stop', bus('46A', 12, { status: 'skipped' })],
-      [
-        'a tram of the timetable',
-        bus('Green', 12, { route: { id: 'G', shortName: 'Green', longName: null, type: 0 } }),
-      ],
+      ['a tram of the timetable', bus('Green', 12, { route: LUAS })],
     ])('for %s', async (_label, arrival) => {
       arrivals = [arrival];
       await renderStop();
@@ -297,6 +321,113 @@ describe('time to leave alerts on the page of a stop', () => {
       online = false;
       await settle(REFRESH_MS);
       expect(buttons()).toHaveLength(0);
+    });
+  });
+
+  describe('for trams', () => {
+    const nextTram = () => screen.getByRole('region', { name: /^Next: Green/ });
+    const rows = () => screen.getAllByRole('listitem').map((row) => row.textContent);
+
+    beforeEach(() => {
+      luas = { code: 'RAN', line: 'green', source: 'forecast', message: null };
+      arrivals = [tram(8), tram(12), tram(15, 'Sandyford'), tram(20)];
+    });
+
+    it('reminds the user when to leave for a tram of the live forecast', async () => {
+      await renderStop();
+      await click('Remind me when to leave for the Green tram to Brides Glen at 22:52');
+
+      chooseWalk(12);
+      expect(sheet()).toHaveTextContent('this tram is almost here');
+      chooseWalk(5);
+      expect(sheet()).toHaveTextContent('Leave at 22:47');
+      expect(sheet()).toHaveTextContent('If the tram runs late or early');
+      await click('Remind me');
+
+      expect(posted).toEqual([
+        {
+          stopId: '8220DB000319',
+          direction: 'outbound',
+          headsign: 'Brides Glen',
+          expectedArrival: at(12),
+          walkMinutes: 5,
+          subscription: expect.any(Object) as object,
+        },
+      ]);
+      expect(nextTram()).not.toHaveTextContent('Leave at');
+      expect(rows()).toEqual([
+        expect.stringContaining('Leave at 22:47'),
+        expect.not.stringContaining('Leave at'),
+        expect.not.stringContaining('Leave at'),
+      ]);
+    });
+
+    it('does the same for the next one', async () => {
+      await renderStop();
+      await click('Remind me when to leave for the Green tram to Brides Glen at 22:48');
+      await click('Remind me');
+
+      expect(nextTram()).toHaveTextContent('Leave at 22:43');
+    });
+
+    it('knows the tram again after a long delay, from the server', async () => {
+      await renderStop();
+      await click(/Brides Glen at 22:52$/);
+      await click('Remind me');
+
+      // The times of the page alone would now say that it is the tram before.
+      expected = { 'alert-1': at(20) };
+      arrivals = [tram(13), tram(20), tram(28)];
+      await settle(REFRESH_MS);
+
+      expect(nextTram()).not.toHaveTextContent('Leave at');
+      expect(rows()).toEqual([
+        expect.stringContaining('Leave at 22:55'),
+        expect.not.stringContaining('Leave at'),
+      ]);
+    });
+
+    it('is ready for another alert when the server no longer has it', async () => {
+      await renderStop();
+      await click(/Brides Glen at 22:52$/);
+      await click('Remind me');
+      await settle(REFRESH_MS);
+
+      expect(await readAlerts()).toEqual([]);
+      expect(screen.queryByText(/^Leave at/)).not.toBeInTheDocument();
+    });
+
+    it('changes and cancels an alert while the time of the tram moves', async () => {
+      await renderStop();
+      await click(/Brides Glen at 22:52$/);
+      await click('Remind me');
+
+      await click('Leave at 22:47 for the Green tram to Brides Glen at 22:52');
+      expected = { 'alert-1': at(13) };
+      arrivals = [tram(9), tram(13), tram(21)];
+      await settle(REFRESH_MS);
+      expect(sheet()).toHaveTextContent('Leave at 22:48');
+      chooseWalk(3);
+      await click('Update alert');
+
+      expect(posted[1]).toMatchObject({ expectedArrival: at(13), walkMinutes: 3 });
+      expect((await readAlerts()).map(({ id }) => id)).toEqual(['alert-2']);
+
+      await click(/^Leave at 22:50/);
+      await click('Cancel alert');
+      expect(canceled).toEqual(['alert-2']);
+      expect(screen.queryByText(/^Leave at/)).not.toBeInTheDocument();
+    });
+
+    it('keeps the focus on its button when a new forecast arrives', async () => {
+      await renderStop();
+      const button = screen.getByRole('button', { name: /Brides Glen at 22:52$/ });
+      button.focus();
+      arrivals = [tram(9), tram(13)];
+      await settle(REFRESH_MS);
+
+      expect(button).toHaveFocus();
+      expect(button).toHaveAccessibleName(/Brides Glen at 22:53$/);
     });
   });
 
