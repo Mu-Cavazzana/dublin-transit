@@ -85,12 +85,20 @@ jobs:
           npx prisma migrate deploy
           npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 
-      # The tests run the TypeScript sources, so this is what proves that the build works.
-      - name: Start the built API
-        working-directory: apps/api
+      # The other tests run the TypeScript sources, so these also prove that the build works.
+      - name: Browser tests
+        working-directory: apps/web
         run: |
-          node dist/main.js &
-          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://localhost:3000/health
+          npx playwright install --with-deps --no-shell chromium
+          npx playwright test
+
+      - name: Keep the report of the browser tests
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          if-no-files-found: ignore
 
   docker:
     name: Production Docker setup
