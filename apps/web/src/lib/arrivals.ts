@@ -1,4 +1,4 @@
-import type { Arrival, NewAlert, StopArrivals } from './api';
+import type { Arrival, NewBusAlert, NewTramAlert, StopArrivals } from './api';
 
 /** An arrival stays listed for this long after its expected time, in case the bus is late. */
 const GRACE_MS = 30_000;
@@ -24,16 +24,50 @@ export function canBoard(arrival: Arrival): boolean {
 /** GTFS route_type of a tram. */
 const TRAM = 0;
 
-/** How an alert names a bus: everything but the walk and the browser that waits for it. */
-export type AlertBus = Pick<NewAlert, 'stopId' | 'tripId' | 'scheduledArrival'>;
+/** How an alert names a bus: the timetable has its trip. */
+type AlertBus = Pick<NewBusAlert, 'stopId' | 'tripId' | 'scheduledArrival'>;
+/** How an alert names a tram of a live Luas forecast, which only has a direction and a time. */
+type AlertTram = Pick<NewTramAlert, 'stopId' | 'direction' | 'headsign' | 'expectedArrival'>;
+/** The bus or tram of an alert: everything but the walk and the browser that waits for it. */
+export type AlertRide = AlertBus | AlertTram;
 
-/** The bus of an arrival, or null when it cannot have an alert: trams have none yet. */
-export function busOf(arrival: Arrival, stopId: string): AlertBus | null {
-  const { tripId, scheduledArrival, route } = arrival;
-  if (tripId === null || scheduledArrival === null || route.type === TRAM || !canBoard(arrival)) {
+/** What an alert needs to know about an arrival, or null when it cannot have one. */
+export function rideOf(arrival: Arrival, stopId: string): AlertRide | null {
+  const { tripId, scheduledArrival, route, direction, headsign, expectedArrival } = arrival;
+  if (!canBoard(arrival)) {
+    return null;
+  }
+  if (direction !== null && headsign !== null) {
+    return { stopId, direction, headsign, expectedArrival };
+  }
+  // The timetable stands in for the live forecast only for a moment, and has other times.
+  if (tripId === null || scheduledArrival === null || route.type === TRAM) {
     return null;
   }
   return { stopId, tripId, scheduledArrival };
+}
+
+/** How much the time of a tram can change between two forecasts. The server uses the same. */
+const MAX_CHANGE_MS = 3 * 60_000;
+
+/**
+ * Finds a bus or tram again in newer arrivals of its stop. A forecast does not name its trams, so
+ * a tram is the one to the same place whose time is the closest, as on the server.
+ */
+export function findRide(arrivals: Arrival[], ride: AlertRide): Arrival | undefined {
+  if ('tripId' in ride) {
+    return arrivals.find(
+      ({ tripId, scheduledArrival }) =>
+        tripId === ride.tripId && scheduledArrival === ride.scheduledArrival,
+    );
+  }
+  const changeOf = ({ expectedArrival }: Arrival) =>
+    Math.abs(Date.parse(expectedArrival) - Date.parse(ride.expectedArrival));
+  return arrivals
+    .filter(({ direction, headsign }) => direction === ride.direction && headsign === ride.headsign)
+    .filter((arrival) => changeOf(arrival) <= MAX_CHANGE_MS)
+    .sort((a, b) => changeOf(a) - changeOf(b))
+    .at(0);
 }
 
 /** What to say when no arrivals are left. `stale` means that the last refresh failed. */

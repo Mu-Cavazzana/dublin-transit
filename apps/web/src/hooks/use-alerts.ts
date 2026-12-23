@@ -1,11 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { alertSupport } from '@/lib/alerts';
+import { alertSupport, followTrams } from '@/lib/alerts';
 import { type KeptAlert, readAlerts, subscribeAlerts } from '@/lib/kept-alerts';
 
-/** The alerts that this device waits for, kept in sync with other tabs and the service worker. */
-export function useAlerts(): KeptAlert[] {
+/**
+ * The alerts that this device waits for, kept in sync with other tabs and the service worker. The
+ * trams at this stop also follow the server each time that `updatedAt` changes.
+ */
+export function useAlerts(stopId: string, updatedAt: string): KeptAlert[] {
   const [alerts, setAlerts] = useState<KeptAlert[]>([]);
 
   useEffect(() => {
@@ -15,6 +18,11 @@ export function useAlerts(): KeptAlert[] {
     load();
     return subscribeAlerts(load);
   }, []);
+
+  useEffect(() => {
+    if (alertSupport() !== 'ready') return;
+    followTrams(stopId).catch(console.error);
+  }, [stopId, updatedAt]);
 
   return alerts;
 }

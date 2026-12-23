@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Arrival, StopArrivals } from './api';
-import { busOf, canBoard, emptyMessage, stillExpected } from './arrivals';
+import { canBoard, emptyMessage, findRide, rideOf, stillExpected } from './arrivals';
 
 const NOW = Date.parse('2026-12-21T22:40:00Z');
 
@@ -42,25 +42,73 @@ describe('canBoard', () => {
   });
 });
 
-describe('busOf', () => {
+const LUAS = { id: 'GREEN', shortName: 'Green', longName: null, type: 0 };
+/** A tram of a live forecast. */
+const tram = (seconds: number, overrides: Partial<Arrival> = {}): Arrival =>
+  arrival({
+    tripId: null,
+    route: LUAS,
+    headsign: 'Brides Glen',
+    direction: 'outbound',
+    expectedArrival: dueAt(seconds),
+    ...overrides,
+  });
+
+describe('rideOf', () => {
   const scheduledArrival = dueAt(300);
 
   it('names a bus as an alert needs it', () => {
-    expect(busOf(arrival({ scheduledArrival }), 'S1')).toEqual({
+    expect(rideOf(arrival({ scheduledArrival }), 'S1')).toEqual({
       stopId: 'S1',
       tripId: 'T1',
       scheduledArrival,
     });
   });
 
-  const tram = { id: 'GREEN', shortName: 'Green', longName: null, type: 0 };
+  it('names a tram of a live forecast by where it goes and when it comes', () => {
+    expect(rideOf(tram(300), 'S1')).toEqual({
+      stopId: 'S1',
+      direction: 'outbound',
+      headsign: 'Brides Glen',
+      expectedArrival: dueAt(300),
+    });
+  });
+
   it.each([
-    ['a tram of a live forecast', { route: tram, tripId: null }],
-    ['a tram of the timetable', { route: tram, scheduledArrival }],
+    ['a tram of the timetable', { route: LUAS, scheduledArrival }],
     ['a cancelled bus', { scheduledArrival, status: 'canceled' }],
     ['a bus that will not stop', { scheduledArrival, status: 'skipped' }],
   ] as const)('has no name for %s, which has no alerts', (_label, overrides) => {
-    expect(busOf(arrival(overrides), 'S1')).toBeNull();
+    expect(rideOf(arrival(overrides), 'S1')).toBeNull();
+  });
+});
+
+describe('findRide', () => {
+  it('finds a bus by its trip and its day, however late it is', () => {
+    const [today, tomorrow] = [300, 86_700].map((seconds) =>
+      arrival({ scheduledArrival: dueAt(seconds), expectedArrival: dueAt(seconds + 900) }),
+    );
+
+    expect(findRide([tomorrow, today], rideOf(today, 'S1')!)).toBe(today);
+  });
+
+  it('finds a tram by its time, among the ones to the same place', () => {
+    const wanted = rideOf(tram(600), 'S1')!;
+    const [before, same, after] = [tram(400), tram(690), tram(780)];
+    const others = [tram(600, { headsign: 'Sandyford' }), tram(600, { direction: 'inbound' })];
+
+    expect(findRide([before, ...others, same, after], wanted)).toBe(same);
+  });
+
+  it.each([
+    [180, true],
+    [-180, true],
+    [181, false],
+    [-181, false],
+  ])('takes a tram that is %i seconds off for the same one: %s', (change, expected) => {
+    const moved = tram(600 + change);
+
+    expect(findRide([moved], rideOf(tram(600), 'S1')!)).toBe(expected ? moved : undefined);
   });
 });
 

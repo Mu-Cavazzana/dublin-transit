@@ -16,6 +16,8 @@ export type {
   LuasDirection,
   LuasLine,
   NewAlert,
+  NewBusAlert,
+  NewTramAlert,
   StopArrivals,
   StopList,
   StopSummary,
@@ -110,9 +112,14 @@ export function getAlertKey(): Promise<AlertKey> {
   return callApi('/alerts/key');
 }
 
-/** Asks for a notification when it is time to leave for a bus. */
+/** Asks for a notification when it is time to leave for a bus or a tram. */
 export function createAlert(alert: NewAlert): Promise<Alert> {
   return callApi('/alerts', { method: 'POST', body: alert });
+}
+
+/** When the bus or tram of an alert arrives now. Fails with a 404 once the alert is over. */
+export function getAlert(id: string): Promise<Alert> {
+  return callApi(`/alerts/${encodeURIComponent(id)}`);
 }
 
 export function cancelAlert(id: string): Promise<void> {
