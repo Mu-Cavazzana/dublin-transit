@@ -1,12 +1,21 @@
-import type { Arrival, StopArrivals, StopList } from '@dublin-transit/contract';
+import type {
+  Alert,
+  AlertKey,
+  Arrival,
+  NewAlert,
+  StopArrivals,
+  StopList,
+} from '@dublin-transit/contract';
 
 /** Base URL of the Dublin Transit API. Set NEXT_PUBLIC_API_URL to point at another server. */
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
 
 export type {
+  AlertMessage,
   Arrival,
   LuasDirection,
   LuasLine,
+  NewAlert,
   StopArrivals,
   StopList,
   StopSummary,
@@ -25,7 +34,17 @@ export class ApiError extends Error {
 /** Gives up on a request that has no answer after this long. */
 export const REQUEST_TIMEOUT_MS = 15_000;
 
-async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+interface ApiRequest {
+  method?: 'GET' | 'POST' | 'DELETE';
+  /** Sent as JSON. */
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
+async function callApi<T>(
+  path: string,
+  { method = 'GET', body, signal }: ApiRequest = {},
+): Promise<T> {
   signal?.throwIfAborted();
   // The request ends when the caller gives up or when the time is over. AbortSignal.any() does
   // the same, but Safari only has it since version 17.4.
@@ -38,13 +57,22 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   );
   try {
     const response = await fetch(`${API_URL}${path}`, {
+      method,
       signal: controller.signal,
-      headers: { accept: 'application/json' },
+      headers: {
+        accept: 'application/json',
+        ...(body !== undefined && { 'content-type': 'application/json' }),
+      },
+      body: JSON.stringify(body),
     });
     if (!response.ok) {
-      throw new ApiError(response.status, `The API answered ${response.status} for ${path}`);
+      // An error from a proxy in front of the API has no JSON.
+      const { message = `The API answered ${response.status} for ${path}` } = (await response
+        .json()
+        .catch(() => ({}))) as { message?: string };
+      throw new ApiError(response.status, message);
     }
-    return (await response.json()) as T;
+    return (response.status === 204 ? undefined : await response.json()) as T;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
@@ -54,13 +82,13 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 /** Stops inside an area of the map, closest to its centre first. */
 export function stopsInArea(bbox: string, signal?: AbortSignal): Promise<StopList> {
   const params = new URLSearchParams({ bbox, limit: '300' });
-  return getJson<StopList>(`/stops?${params}`, signal);
+  return callApi(`/stops?${params}`, { signal });
 }
 
 /** Stops whose name or number matches the query. */
 export function searchStops(query: string, signal?: AbortSignal): Promise<StopList> {
   const params = new URLSearchParams({ q: query, limit: '10' });
-  return getJson<StopList>(`/stops?${params}`, signal);
+  return callApi(`/stops?${params}`, { signal });
 }
 
 /** A key that tells arrivals in one response apart. */
@@ -74,5 +102,19 @@ export function arrivalKey(arrival: Arrival): string {
 
 /** Next arrivals at a stop, with realtime predictions where the feed has them. */
 export function getArrivals(stopId: string, signal?: AbortSignal): Promise<StopArrivals> {
-  return getJson<StopArrivals>(`/stops/${encodeURIComponent(stopId)}/arrivals?limit=15`, signal);
+  return callApi(`/stops/${encodeURIComponent(stopId)}/arrivals?limit=15`, { signal });
+}
+
+/** The key that the browser needs to subscribe to the notifications of this server. */
+export function getAlertKey(): Promise<AlertKey> {
+  return callApi('/alerts/key');
+}
+
+/** Asks for a notification when it is time to leave for a bus. */
+export function createAlert(alert: NewAlert): Promise<Alert> {
+  return callApi('/alerts', { method: 'POST', body: alert });
+}
+
+export function cancelAlert(id: string): Promise<void> {
+  return callApi(`/alerts/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
