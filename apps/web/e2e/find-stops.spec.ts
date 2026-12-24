@@ -42,6 +42,22 @@ test('finds the stops nearby', async ({ page, context }) => {
   ).toBeVisible();
 });
 
+test('opens the map where it was on the last visit', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 53.3274, longitude: -6.2562 });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Westmoreland Street' })).toBeVisible();
+  await page.getByRole('button', { name: 'Nearby' }).click();
+  await expect(page.getByRole('button', { name: 'Ranelagh Luas · Green line' })).toBeVisible();
+
+  await page.reload();
+
+  // The app does not ask where the user is again: it only opens the same part of the map.
+  await expect(page.getByRole('heading', { name: 'Stops on the map' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ranelagh Luas · Green line' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Westmoreland Street' })).toBeHidden();
+});
+
 test('shows the trams of a Luas stop in each direction', async ({ page }) => {
   await page.goto(LUAS_STOP);
 
