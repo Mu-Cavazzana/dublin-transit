@@ -1,7 +1,7 @@
 'use client';
 
 import { use } from 'react';
-import { useStopArrivals } from '@/hooks/use-stop-arrivals';
+import { EVERY_ARRIVAL, useStopArrivals } from '@/hooks/use-stop-arrivals';
 import { ArrivalsBoard } from './arrivals-board';
 import { MessagePage, RetryButton } from './message-page';
 
@@ -12,7 +12,8 @@ export function StopView({ params }: { params: Promise<{ id: string }> }) {
 }
 
 export function StopById({ stopId }: { stopId: string }) {
-  const { state, retry } = useStopArrivals(stopId);
+  // All of them, so that the filter by line finds the ones that the list has no room for.
+  const { state, retry } = useStopArrivals(stopId, EVERY_ARRIVAL);
 
   if (state.status === 'loading') {
     return <StopViewSkeleton />;

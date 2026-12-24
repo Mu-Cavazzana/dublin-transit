@@ -9,11 +9,13 @@ bus or a tram.
 ![The home page on a computer: the live times of three saved stops, next to a map of the bus and Luas stops in the centre of Dublin](docs/images/home.webp)
 
 <p align="center">
-  <img src="docs/images/stop.webp" width="31%" alt="The page of a bus stop: the next buses count down, one of them with an alert that says when to leave">
+  <img src="docs/images/map.webp" width="23%" alt="The home page on a phone, with the search dragged to the bottom of the screen: the map takes the rest">
   &nbsp;
-  <img src="docs/images/alert.webp" width="31%" alt="Setting an alert for a bus: how long you walk to the stop, and when to leave">
+  <img src="docs/images/stop.webp" width="23%" alt="The page of a bus stop: buttons to see a single line, and the next buses count down, one of them with an alert that says when to leave">
   &nbsp;
-  <img src="docs/images/luas.webp" width="31%" alt="The page of a Luas stop: the next trams in each direction">
+  <img src="docs/images/alert.webp" width="23%" alt="Setting an alert for a bus: how long you walk to the stop, and when to leave">
+  &nbsp;
+  <img src="docs/images/luas.webp" width="23%" alt="The page of a Luas stop: the next trams in each direction">
 </p>
 
 There is no public site: you run your own copy with Docker, on your computer or on a server. See
@@ -21,9 +23,11 @@ There is no public site: you run your own copy with Docker, on your computer or 
 
 ## What it does
 
-- **Map and search:** find a stop on the map, near you, or by its name or number.
+- **Map and search:** find a stop on the map, near you, or by its name or number. On a phone, drag
+  the search down to see more of the map. The app opens where you left it.
 - **Live arrivals:** the next buses and trams, with a countdown that refreshes every 30 seconds.
-  Without live data it shows the timetable.
+  Without live data it shows the timetable, and when nothing is coming, the day and time of the
+  next one. At a busy stop you can choose to see a single line.
 - **Luas:** the trams in each direction, with the line's service message.
 - **"Time to leave" alert:** pick a bus or a tram and say how long you walk to the stop. A
   notification tells you when to go, even with the app closed. It follows the live times, and says
@@ -85,6 +89,8 @@ Then open http://localhost:3001.
 - [x] **v0.4 Luas:** next trams per Luas stop from the Luas real-time forecasting API.
 - [x] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests and a Docker
       Compose setup that runs the whole app on your own computer or server.
+- [x] **v1.1 Map and stops:** a search that drags out of the way of the map, the next departure when
+      nothing is coming, a filter by line, and a map that opens where you left it.
 
 ## Tech stack
 

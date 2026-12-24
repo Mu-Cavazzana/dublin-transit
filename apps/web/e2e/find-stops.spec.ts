@@ -1,4 +1,4 @@
-import { expect, LUAS_STOP, test } from './fixtures';
+import { BUS_STOP, expect, LUAS_STOP, test } from './fixtures';
 
 test('finds a stop by its name and shows its next buses', async ({ page }) => {
   await page.goto('/');
@@ -13,6 +13,19 @@ test('finds a stop by its name and shows its next buses', async ({ page }) => {
   await expect(busTo('Dun Laoghaire')).toContainText(/46A.*Live · 3 min late/);
   await expect(busTo('Ballinteer')).toContainText(/16.*Scheduled/);
   await expect(busTo('Ballywaltrim')).toContainText(/145.*Cancelled/);
+});
+
+test('shows only the buses of one line', async ({ page }) => {
+  await page.goto(BUS_STOP);
+  const lines = page.getByRole('group', { name: 'Show only one line' });
+  await expect(lines.getByRole('button')).toHaveText(['All', '16', '46A', '145']);
+
+  await lines.getByRole('button', { name: '16' }).click();
+
+  await expect(page.getByRole('region', { name: 'Next: 16 to Ballinteer' })).toBeVisible();
+  const rows = page.getByRole('listitem');
+  await expect(rows.first()).toContainText('Ballinteer');
+  await expect(rows.filter({ hasNotText: 'Ballinteer' })).toHaveCount(0);
 });
 
 test('finds a stop on the map', async ({ page }) => {
@@ -40,6 +53,22 @@ test('finds the stops nearby', async ({ page, context }) => {
   await expect(
     page.getByRole('button', { name: 'Ranelagh Luas · Green line · 1 min walk' }),
   ).toBeVisible();
+});
+
+test('opens the map where it was on the last visit', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation({ latitude: 53.3274, longitude: -6.2562 });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Westmoreland Street' })).toBeVisible();
+  await page.getByRole('button', { name: 'Nearby' }).click();
+  await expect(page.getByRole('button', { name: 'Ranelagh Luas · Green line' })).toBeVisible();
+
+  await page.reload();
+
+  // The app does not ask where the user is again: it only opens the same part of the map.
+  await expect(page.getByRole('heading', { name: 'Stops on the map' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ranelagh Luas · Green line' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Westmoreland Street' })).toBeHidden();
 });
 
 test('shows the trams of a Luas stop in each direction', async ({ page }) => {

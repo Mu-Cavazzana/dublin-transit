@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { searchStops, type StopSummary } from '@/lib/api';
 import { ChevronIcon, PinIcon, TramIcon } from './icons';
 import { RowIcon, StopKind } from './ui';
@@ -29,6 +29,12 @@ export function StopSearch({ mapLink }: { mapLink?: React.ReactNode }) {
   const [query, setQuery] = useState('');
   const [state, setState] = useState<SearchState>({ status: 'idle' });
   const resultsId = useId();
+  const field = useRef<HTMLInputElement>(null);
+
+  // `autoFocus` only works the first time: Next.js keeps this page, hidden, for the next visit.
+  useEffect(() => {
+    field.current?.focus();
+  }, []);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -62,6 +68,7 @@ export function StopSearch({ mapLink }: { mapLink?: React.ReactNode }) {
           <span aria-hidden="true" className="size-2 shrink-0 rounded-[2px] bg-ink" />
           <span className="sr-only">Search stops</span>
           <input
+            ref={field}
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}

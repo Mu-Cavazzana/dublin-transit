@@ -1,17 +1,26 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useNow } from '@/hooks/use-now';
 import { usePageTitle } from '@/hooks/use-page-title';
 import { useReminders } from '@/hooks/use-reminders';
+import { LIST_COUNT } from '@/hooks/use-stop-arrivals';
 import { type Arrival, arrivalKey, type LuasDirection, type StopArrivals } from '@/lib/api';
-import { canBoard, emptyMessage, stillExpected } from '@/lib/arrivals';
+import {
+  canBoard,
+  emptyMessage,
+  laterArrival,
+  lineOf,
+  linesOf,
+  stillExpected,
+} from '@/lib/arrivals';
 import { DIRECTION_NAMES, formatAge, isNormalService } from '@/lib/format';
 import { AlertSheet } from './alert-sheet';
-import { ArrivalRow, NextArrival, type Reminder } from './arrival-times';
+import { ArrivalRow, LaterArrival, NextArrival, type Reminder } from './arrival-times';
 import { DataCredits } from './data-credits';
 import { BackIcon } from './icons';
+import { LineFilter } from './line-filter';
 import { SaveButton } from './save-button';
 import { StopsMap } from './stops-map';
 import { StopKind } from './ui';
@@ -20,7 +29,7 @@ const STOP_ZOOM = 16;
 
 /**
  * The arrivals of a stop under a small map, counting down every second. Each bus or tram can have
- * a "time to leave" alert.
+ * a "time to leave" alert. Where many lines stop, the user can choose to see only one.
  */
 export function ArrivalsBoard({
   data,
@@ -39,14 +48,29 @@ export function ArrivalsBoard({
     (Date.parse(arrival.expectedArrival) - serverNow) / 1000;
 
   const upcoming = stillExpected(data.arrivals, serverNow);
-  const next = upcoming.find(canBoard);
-  const rest = upcoming.filter((arrival) => arrival !== next);
+  const [line, setLine] = useState<string | null>(null);
+  // The chosen line stays on the page after its last bus.
+  const lines = linesOf(upcoming, line);
+  const shown = upcoming
+    .filter((arrival) => line === null || lineOf(arrival) === line)
+    .slice(0, line === null ? LIST_COUNT : undefined);
+  const next = shown.find(canBoard);
+  const rest = shown.filter((arrival) => arrival !== next);
   const { stop, luas } = data;
   usePageTitle(stop.name);
   const { reminderOf, open, close } = useReminders(data, { arrivals: upcoming, serverNow, stale });
   // A live Luas forecast splits the trams by direction; the timetable fallback does not.
   const byDirection = luas?.source === 'forecast';
-  const empty = emptyMessage(luas, stale);
+  const empty = emptyMessage(luas, stale, line);
+  const later = laterArrival(data, serverNow);
+  const nothingComing = (
+    <div className="flex flex-col gap-3.5 rounded-2xl bg-surface p-4">
+      <p className="text-[15px]">{empty}</p>
+      {later && (line === null || lineOf(later) === line) && (
+        <LaterArrival next={later} serverNow={serverNow} />
+      )}
+    </div>
+  );
   // This component renders every second: the same array keeps the map from drawing again.
   const mapStops = useMemo(() => [{ ...stop, luas }], [stop, luas]);
   const updated = (
@@ -94,30 +118,37 @@ export function ArrivalsBoard({
 
         {luas?.message && <LineMessage message={luas.message} />}
 
+        {(lines.length > 1 || line !== null) && (
+          <LineFilter lines={lines} chosen={line} onChoose={setLine} />
+        )}
+
         {byDirection ? (
           <>
             <div className="flex items-baseline justify-between gap-3">
               <h2 className="font-display text-lg font-bold">Next trams</h2>
               {updated}
             </div>
-            {(['inbound', 'outbound'] as const).map((direction) => (
-              <DirectionSection
-                key={direction}
-                direction={direction}
-                arrivals={upcoming.filter((arrival) => arrival.direction === direction)}
-                empty={empty}
-                stale={stale}
-                secondsUntil={secondsUntil}
-                reminderOf={reminderOf}
-              />
-            ))}
+            {upcoming.length === 0
+              ? nothingComing
+              : (['inbound', 'outbound'] as const).map((direction) => (
+                  <DirectionSection
+                    key={direction}
+                    direction={direction}
+                    arrivals={upcoming.filter((arrival) => arrival.direction === direction)}
+                    empty={empty}
+                    stale={stale}
+                    secondsUntil={secondsUntil}
+                    reminderOf={reminderOf}
+                  />
+                ))}
           </>
         ) : (
           <TimetableArrivals
             next={next}
             rest={rest}
+            line={line}
             updated={updated}
-            empty={empty}
+            nothingComing={nothingComing}
             stale={stale}
             secondsUntil={secondsUntil}
             reminderOf={reminderOf}
@@ -138,16 +169,20 @@ export function ArrivalsBoard({
 function TimetableArrivals({
   next,
   rest,
+  line,
   updated,
-  empty,
+  nothingComing,
   stale,
   secondsUntil,
   reminderOf,
 }: {
   next: Arrival | undefined;
   rest: Arrival[];
+  /** The only line on the page, or null for all of them. */
+  line: string | null;
   updated: React.ReactNode;
-  empty: string;
+  /** What to show without a next arrival. */
+  nothingComing: React.ReactNode;
   stale: boolean;
   secondsUntil: (arrival: Arrival) => number;
   reminderOf: (arrival: Arrival) => Reminder | undefined;
@@ -163,7 +198,7 @@ function TimetableArrivals({
           reminder={reminderOf(next)}
         />
       ) : (
-        <p className="rounded-2xl bg-surface p-4 text-[15px]">{empty}</p>
+        nothingComing
       )}
 
       <div className="flex items-baseline justify-between gap-3">
@@ -185,7 +220,9 @@ function TimetableArrivals({
           ))}
         </ul>
       ) : (
-        !stale && <p className="text-sm text-muted">No other arrivals in the next two hours.</p>
+        !stale && (
+          <p className="text-sm text-muted">No other {line ?? 'arrivals'} in the next two hours.</p>
+        )
       )}
     </>
   );

@@ -52,6 +52,10 @@ export default function CreditsPage() {
           They stay in this browser. To show the next bus at each one, the app asks its server for
           the arrivals at those stops, without saying who you are.
         </Item>
+        <Item title="Last place on the map">
+          This browser remembers the part of the map that you saw last, to open it there the next
+          time. If you tapped Nearby, that can be where you were.
+        </Item>
         <Item title="Without a connection">
           This browser also keeps the last times of each saved stop, and the page that shows them
           when the app cannot reach its server. Removing a stop deletes its times. Clearing the data

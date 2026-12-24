@@ -1,4 +1,4 @@
-import type { Arrival, NewBusAlert, NewTramAlert, StopArrivals } from './api';
+import type { Arrival, NewBusAlert, NewTramAlert, NextScheduled, StopArrivals } from './api';
 
 /** An arrival stays listed for this long after its expected time, in case the bus is late. */
 const GRACE_MS = 30_000;
@@ -19,6 +19,31 @@ export function stillExpected(arrivals: Arrival[], serverNow: number): Arrival[]
 /** False when the bus is cancelled or will not stop here. */
 export function canBoard(arrival: Arrival): boolean {
   return arrival.status === 'realtime' || arrival.status === 'scheduled';
+}
+
+/**
+ * The first bus or tram of the timetable after hours without any, until it is gone. Arrivals that
+ * this device kept from an older version of the app do not have it.
+ */
+export function laterArrival(
+  { nextScheduled }: Partial<Pick<StopArrivals, 'nextScheduled'>>,
+  serverNow: number,
+): NextScheduled | null {
+  const isAhead =
+    nextScheduled && Date.parse(nextScheduled.scheduledArrival) > serverNow - GRACE_MS;
+  return isAhead ? nextScheduled : null;
+}
+
+/** The line of a bus or tram, as riders know it: "46A", "Green". */
+export function lineOf({ route }: Pick<Arrival, 'route'>): string {
+  return route.shortName ?? route.id;
+}
+
+/** The lines of some arrivals and the chosen one, each one once: 7, 16, 46A, 145, E1. */
+export function linesOf(arrivals: Arrival[], chosen: string | null = null): string[] {
+  const lines = new Set(arrivals.map(lineOf));
+  if (chosen !== null) lines.add(chosen);
+  return [...lines].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
 }
 
 /** GTFS route_type of a tram. */
@@ -70,9 +95,17 @@ export function findRide(arrivals: Arrival[], ride: AlertRide): Arrival | undefi
     .at(0);
 }
 
-/** What to say when no arrivals are left. `stale` means that the last refresh failed. */
-export function emptyMessage(luas: StopArrivals['luas'], stale: boolean): string {
+/**
+ * What to say when no arrivals are left. `stale` means that the last refresh failed, and `line` is
+ * the only one on the page.
+ */
+export function emptyMessage(
+  luas: StopArrivals['luas'],
+  stale: boolean,
+  line: string | null = null,
+): string {
   if (stale) return 'No arrivals left from the last update.';
+  if (line !== null) return `No ${line} in the next two hours.`;
   if (luas?.source === 'forecast') return 'No trams forecast.';
   return 'No buses or trams in the next two hours.';
 }

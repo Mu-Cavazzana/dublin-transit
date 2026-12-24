@@ -18,6 +18,7 @@ export type {
   NewAlert,
   NewBusAlert,
   NewTramAlert,
+  NextScheduled,
   StopArrivals,
   StopList,
   StopSummary,
@@ -103,8 +104,12 @@ export function arrivalKey(arrival: Arrival): string {
 }
 
 /** Next arrivals at a stop, with realtime predictions where the feed has them. */
-export function getArrivals(stopId: string, signal?: AbortSignal): Promise<StopArrivals> {
-  return callApi(`/stops/${encodeURIComponent(stopId)}/arrivals?limit=15`, { signal });
+export function getArrivals(
+  stopId: string,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<StopArrivals> {
+  return callApi(`/stops/${encodeURIComponent(stopId)}/arrivals?limit=${limit}`, { signal });
 }
 
 /** The key that the browser needs to subscribe to the notifications of this server. */

@@ -1,9 +1,10 @@
-import type { Arrival } from '@/lib/api';
+import type { Arrival, NextScheduled } from '@/lib/api';
 import {
   CLOCK_SECONDS,
   describeStatus,
   formatClock,
   formatCountdown,
+  formatDay,
   formatWhen,
 } from '@/lib/format';
 import { BellIcon, ChevronIcon } from './icons';
@@ -145,5 +146,26 @@ export function ArrivalRow({
         alignTime && <span className="size-10 shrink-0" />
       )}
     </li>
+  );
+}
+
+/** The next bus or tram of the timetable, hours or days ahead, for when nothing is coming. */
+export function LaterArrival({ next, serverNow }: { next: NextScheduled; serverNow: number }) {
+  return (
+    <div role="group" aria-label="Next scheduled" className="flex items-center gap-3.5">
+      <RouteBadge route={next.route} tone="dark" />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate font-semibold">
+          {next.headsign ?? next.route.longName ?? 'Unknown destination'}
+        </span>
+        <span className="text-[13px] font-medium text-muted">Next scheduled</span>
+      </div>
+      <div className="flex shrink-0 flex-col items-end">
+        <span className="font-display text-lg leading-tight font-bold tabular-nums">
+          {formatClock(next.scheduledArrival)}
+        </span>
+        <span className="text-xs text-muted">{formatDay(next.scheduledArrival, serverNow)}</span>
+      </div>
+    </div>
   );
 }

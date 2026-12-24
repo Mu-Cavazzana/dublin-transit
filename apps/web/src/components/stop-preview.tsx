@@ -5,8 +5,9 @@ import { useEffect, useRef } from 'react';
 import { useNow } from '@/hooks/use-now';
 import { useStopArrivals } from '@/hooks/use-stop-arrivals';
 import { arrivalKey, type StopSummary } from '@/lib/api';
-import { canBoard, emptyMessage, stillExpected } from '@/lib/arrivals';
+import { canBoard, emptyMessage, laterArrival, stillExpected } from '@/lib/arrivals';
 import { formatWhen } from '@/lib/format';
+import { LaterArrival } from './arrival-times';
 import { CloseIcon } from './icons';
 import { SaveButton } from './save-button';
 import { ArrivalSource, RouteBadge } from './ui';
@@ -77,8 +78,16 @@ export function StopPreview({
               .filter(canBoard)
               .slice(0, PREVIEW_COUNT);
             if (next.length === 0) {
+              const later = laterArrival(state.data, serverNow);
               return (
-                <p className="text-sm text-muted">{emptyMessage(state.data.luas, state.stale)}</p>
+                <div className="flex flex-col gap-2.5">
+                  <p className="text-sm text-muted">{emptyMessage(state.data.luas, state.stale)}</p>
+                  {later && (
+                    <div className="rounded-xl bg-surface px-3 py-2.5">
+                      <LaterArrival next={later} serverNow={serverNow} />
+                    </div>
+                  )}
+                </div>
               );
             }
             return (

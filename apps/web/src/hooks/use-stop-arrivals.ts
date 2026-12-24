@@ -8,6 +8,11 @@ import { keepLastArrivals, readLastArrivals, type LastArrivals } from '@/lib/las
 /** How often to ask the API for fresh arrivals while the page is visible. */
 export const REFRESH_MS = 30_000;
 
+/** How many arrivals to list when there are many. */
+export const LIST_COUNT = 15;
+/** The most that the API gives: more than the busiest stops have in the next two hours. */
+export const EVERY_ARRIVAL = 200;
+
 export type ArrivalsState =
   | { status: 'loading' }
   | { status: 'not-found' }
@@ -23,7 +28,10 @@ export type ArrivalsState =
  * and straight away when the page becomes visible again or the connection comes back. Without a
  * connection, a saved stop starts with the last arrivals that this device got.
  */
-export function useStopArrivals(stopId: string): { state: ArrivalsState; retry: () => void } {
+export function useStopArrivals(
+  stopId: string,
+  limit = LIST_COUNT,
+): { state: ArrivalsState; retry: () => void } {
   const [state, setState] = useState<ArrivalsState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
 
@@ -44,7 +52,7 @@ export function useStopArrivals(stopId: string): { state: ArrivalsState; retry: 
       controller = current;
       const sentAt = Date.now();
       try {
-        const data = await getArrivals(stopId, current.signal);
+        const data = await getArrivals(stopId, limit, current.signal);
         const receivedAt = Date.now();
         // The server's clock read the time about halfway through the request.
         const clockOffsetMs = Date.parse(data.generatedAt) - (sentAt + receivedAt) / 2;
@@ -87,7 +95,7 @@ export function useStopArrivals(stopId: string): { state: ArrivalsState; retry: 
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [stopId, attempt]);
+  }, [stopId, limit, attempt]);
 
   const retry = useCallback(() => {
     setState({ status: 'loading' });

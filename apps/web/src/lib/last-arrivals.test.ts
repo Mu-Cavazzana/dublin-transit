@@ -20,6 +20,7 @@ const last: LastArrivals = {
     generatedAt: '2026-12-21T22:40:00Z',
     realtimeUpdatedAt: null,
     arrivals: [],
+    nextScheduled: null,
   },
   receivedAt: Date.parse('2026-12-21T22:40:00Z'),
   clockOffsetMs: -250,

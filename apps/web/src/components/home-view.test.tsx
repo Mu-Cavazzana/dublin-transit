@@ -4,6 +4,7 @@ import { REFRESH_MS } from '@/hooks/use-stop-arrivals';
 import { AREA_DELAY_MS } from '@/hooks/use-stops-in-area';
 import type { StopSummary } from '@/lib/api';
 import { readFavourites, saveFavourite } from '@/lib/favourites';
+import type { LngLat } from '@/lib/geo';
 import { HomeView } from './home-view';
 import type { MapView } from './stops-map';
 
@@ -39,12 +40,14 @@ vi.mock('./stops-map', () => ({
     stops,
     onSelect,
     onViewChange,
+    initialCentre,
   }: {
     stops: StopSummary[];
     onSelect: (stop: StopSummary) => void;
     onViewChange: (view: MapView) => void;
+    initialCentre?: LngLat;
   }) => (
-    <div data-testid="map">
+    <div data-testid="map" data-centre={initialCentre?.join()}>
       <button type="button" onClick={() => onViewChange(cityView)}>
         Show the city centre
       </button>
@@ -99,6 +102,7 @@ function respond(url: string) {
           minutes: 15,
         },
       ],
+      nextScheduled: null,
     });
   }
   return new Response('{}', { status: 404 });
@@ -142,6 +146,17 @@ describe('HomeView', () => {
       'Stop 319',
     );
     expect(within(list).getByRole('button', { name: /Aston Quay/ })).toBeInTheDocument();
+  });
+
+  it('opens the map where it was on the last visit', () => {
+    const { unmount } = render(<HomeView />);
+    expect(screen.getByTestId('map')).not.toHaveAttribute('data-centre');
+    fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+    unmount();
+
+    render(<HomeView />);
+
+    expect(screen.getByTestId('map')).toHaveAttribute('data-centre', cityView.centre.join());
   });
 
   it('asks to zoom in instead of loading a whole region', async () => {
@@ -216,6 +231,82 @@ describe('HomeView', () => {
     });
   });
 
+  describe('with the sheet down', () => {
+    const showMap = () => screen.getByRole('button', { name: 'Show more of the map' });
+    const showList = () => screen.getByRole('button', { name: 'Show the list of stops' });
+
+    it('goes down and up with the handle, for those who cannot drag', () => {
+      render(<HomeView />);
+
+      fireEvent.click(showMap());
+      expect(screen.queryByRole('button', { name: 'Show more of the map' })).toBeNull();
+
+      fireEvent.click(showList());
+      expect(showMap()).toBeInTheDocument();
+    });
+
+    it('says on the map why it has no stops', async () => {
+      render(<HomeView />);
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+      await flush();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+      fireEvent.click(showMap());
+
+      expect(screen.getByRole('status')).toHaveTextContent('Zoom in on the map to see its stops.');
+    });
+
+    it('comes up for a stop and goes back down after it', async () => {
+      render(<HomeView />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+      await flush();
+      fireEvent.click(showMap());
+
+      fireEvent.click(screen.getByRole('button', { name: 'Map pin Aston Quay' }));
+      await flush(0);
+      expect(screen.getByRole('heading', { name: 'Aston Quay' })).toHaveFocus();
+      expect(showMap()).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Close stop' }));
+      expect(showList()).toBeInTheDocument();
+      // The row of the stop cannot be seen, so the focus does not go there.
+      expect(screen.getByRole('link', { name: 'Find a stop' })).toHaveFocus();
+    });
+
+    it('closes the stop when its sheet goes down', async () => {
+      render(<HomeView />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Map pin Aston Quay' }));
+      await flush(0);
+
+      fireEvent.click(showMap());
+
+      expect(screen.queryByRole('heading', { name: 'Aston Quay' })).not.toBeInTheDocument();
+      expect(showList()).toBeInTheDocument();
+    });
+
+    it('comes up to explain that location is turned off', async () => {
+      vi.stubGlobal('navigator', {
+        geolocation: {
+          getCurrentPosition: (
+            _success: PositionCallback,
+            failure: (error: Partial<GeolocationPositionError>) => void,
+          ) => failure({ code: 1, PERMISSION_DENIED: 1 }),
+        },
+      });
+      render(<HomeView />);
+      fireEvent.click(showMap());
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Nearby' }));
+      });
+
+      expect(showMap()).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Location is turned off');
+    });
+  });
+
   it('lists saved stops with their next bus', async () => {
     saveFavourite(westmoreland);
     render(<HomeView />);
@@ -227,6 +318,46 @@ describe('HomeView', () => {
     expect(link).toHaveTextContent('Stop 319 · E2 Harristown');
     expect(link).toHaveTextContent('12 min');
     expect(link).toHaveTextContent('Live');
+  });
+
+  describe('at a stop without buses for hours or days', () => {
+    beforeEach(() => {
+      fetchMock.mockImplementation(async (url: string) => {
+        const response = respond(url);
+        if (!url.includes('/arrivals')) return response;
+        const nextScheduled = {
+          route: { id: 'E1', shortName: 'E1', longName: null, type: 3 },
+          headsign: 'Northwood',
+          scheduledArrival: '2026-12-26T09:05:00Z',
+        };
+        return Response.json({ ...(await response.json()), arrivals: [], nextScheduled });
+      });
+    });
+
+    it('says when the next one is for a saved stop', async () => {
+      saveFavourite(westmoreland);
+      render(<HomeView />);
+      await flush(0);
+
+      const link = screen.getByRole('link', { name: /Westmoreland Street/ });
+      expect(link).toHaveTextContent('Stop 319 · E1 Northwood');
+      expect(link).toHaveTextContent('09:05');
+      expect(link).toHaveTextContent('Sat 26 Dec');
+    });
+
+    it('says when the next one is in the preview', async () => {
+      render(<HomeView />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Map pin Westmoreland Street' }));
+      await flush(0);
+
+      expect(screen.getByText('No buses or trams in the next two hours.')).toBeInTheDocument();
+      const later = screen.getByRole('group', { name: 'Next scheduled' });
+      expect(later).toHaveTextContent('Northwood');
+      expect(later).toHaveTextContent('09:05');
+      expect(later).toHaveTextContent('Sat 26 Dec');
+    });
   });
 
   describe('without a connection', () => {

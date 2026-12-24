@@ -37,6 +37,7 @@ const board = (arrivals: Arrival[]): StopArrivals => ({
   generatedAt: new Date().toISOString(),
   realtimeUpdatedAt: new Date().toISOString(),
   arrivals,
+  nextScheduled: null,
 });
 
 const LUAS = { id: 'G', shortName: 'Green', longName: null, type: 0 };

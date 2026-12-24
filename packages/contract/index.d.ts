@@ -67,6 +67,13 @@ export interface Arrival {
   minutes: number;
 }
 
+/** A bus or tram of the timetable, too far ahead to be in `arrivals`. */
+export interface NextScheduled {
+  route: ArrivalRoute;
+  headsign: string | null;
+  scheduledArrival: string;
+}
+
 /** The answer to `GET /stops/:id/arrivals`. */
 export interface StopArrivals {
   stop: Stop;
@@ -84,6 +91,11 @@ export interface StopArrivals {
   /** When the realtime feed or Luas forecast used here was generated, or null when there is none. */
   realtimeUpdatedAt: string | null;
   arrivals: Arrival[];
+  /**
+   * When nothing is coming, the first bus or tram after that, up to two weeks ahead. Null while
+   * something is coming, or when the timetable has nothing for that long.
+   */
+  nextScheduled: NextScheduled | null;
 }
 
 /** The answer to `GET /alerts/key`. */
