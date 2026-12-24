@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Arrival, StopArrivals } from './api';
-import { canBoard, emptyMessage, findRide, laterArrival, rideOf, stillExpected } from './arrivals';
+import {
+  canBoard,
+  emptyMessage,
+  findRide,
+  laterArrival,
+  linesOf,
+  rideOf,
+  stillExpected,
+} from './arrivals';
 
 const NOW = Date.parse('2026-12-21T22:40:00Z');
 
@@ -109,6 +117,22 @@ describe('findRide', () => {
     const moved = tram(600 + change);
 
     expect(findRide([moved], rideOf(tram(600), 'S1')!)).toBe(expected ? moved : undefined);
+  });
+});
+
+describe('linesOf', () => {
+  it('names each line once, in the order that people count', () => {
+    const lines = ['E2', '16', '7', 'E1', '16', '46A', '145'].map((shortName) =>
+      arrival({ route: { id: `R${shortName}`, shortName, longName: null, type: 3 } }),
+    );
+
+    expect(linesOf(lines)).toEqual(['7', '16', '46A', '145', 'E1', 'E2']);
+  });
+
+  it('uses the id of a route without a name', () => {
+    const route = { id: 'R9', shortName: null, longName: 'Airport', type: 3 };
+
+    expect(linesOf([arrival({ route })])).toEqual(['R9']);
   });
 });
 

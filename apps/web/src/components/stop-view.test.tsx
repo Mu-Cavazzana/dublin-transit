@@ -506,6 +506,104 @@ describe('StopView', () => {
     expect(screen.getByRole('listitem')).toHaveTextContent('00:15');
   });
 
+  describe('with a filter by line', () => {
+    const filter = () => screen.getByRole('group', { name: 'Show only one line' });
+    const chip = (name: string) => within(filter()).getByRole('button', { name });
+    const choose = (name: string) => act(async () => chip(name).click());
+    const bus = (shortName: string, minutes: number) =>
+      arrival({
+        tripId: `${shortName}-${minutes}`,
+        route: { id: `R${shortName}`, shortName, longName: null, type: 3 },
+        headsign: `${shortName} terminus`,
+        scheduledArrival: at(minutes),
+        expectedArrival: at(minutes),
+        delaySeconds: 0,
+        minutes,
+      });
+
+    it('shows only the buses of a line, until the user wants all of them again', async () => {
+      const buses = [bus('E1', 2), bus('16', 4), bus('E1', 9), bus('16', 14)];
+      fetchMock.mockResolvedValue(Response.json(board(buses)));
+      await renderStop();
+      expect(within(filter()).getAllByRole('button')).toHaveLength(3);
+      expect(chip('All')).toHaveAttribute('aria-pressed', 'true');
+
+      await choose('16');
+
+      expect(chip('16')).toHaveAttribute('aria-pressed', 'true');
+      expect(chip('All')).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('region', { name: /Next: 16 to 16 terminus, 4 min/ })).toBeVisible();
+      expect(screen.getByRole('listitem')).toHaveTextContent('16 terminus');
+
+      await choose('All');
+
+      expect(screen.getByRole('region', { name: /Next: E1 to E1 terminus, 2 min/ })).toBeVisible();
+      expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    });
+
+    it('shows all of them again with a second tap on the same line', async () => {
+      fetchMock.mockResolvedValue(Response.json(board([bus('E1', 2), bus('16', 4)])));
+      await renderStop();
+
+      await choose('16');
+      await choose('16');
+
+      expect(screen.getByRole('region', { name: /Next: E1/ })).toBeVisible();
+    });
+
+    it('finds the buses that the full list has no room for', async () => {
+      const often = Array.from({ length: 40 }, (_, index) => bus('E1', index + 2));
+      fetchMock.mockResolvedValue(Response.json(board([...often, bus('16', 90)])));
+      await renderStop();
+      expect(String(fetchMock.mock.calls[0][0])).toContain('limit=200');
+      // The next one, and 14 more.
+      expect(screen.getAllByRole('listitem')).toHaveLength(14);
+
+      await choose('16');
+
+      expect(screen.getByRole('region', { name: /Next: 16 to 16 terminus, 90 min/ })).toBeVisible();
+    });
+
+    it('stays on the line after its last bus, and says that there are no more', async () => {
+      fetchMock.mockResolvedValueOnce(Response.json(board([bus('16', 1), bus('E1', 20)])));
+      fetchMock.mockImplementation(() => Promise.resolve(Response.json(board([bus('E1', 20)]))));
+      await renderStop();
+      await choose('16');
+
+      await wait(3 * 60_000);
+
+      expect(screen.getByText('No 16 in the next two hours.')).toBeInTheDocument();
+      expect(screen.queryByText('E1 terminus')).not.toBeInTheDocument();
+      const names = within(filter())
+        .getAllByRole('button')
+        .map((button) => button.textContent);
+      expect(names).toEqual(['All', '16', 'E1']);
+      expect(chip('16')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('does not offer another line as the next one', async () => {
+      fetchMock.mockResolvedValueOnce(Response.json(board([bus('16', 1), bus('E1', 2)])));
+      fetchMock.mockImplementation(() =>
+        Promise.resolve(Response.json({ ...board([]), nextScheduled: onSaturday })),
+      );
+      await renderStop();
+      await choose('16');
+
+      await wait(4 * 60_000);
+      expect(screen.queryByRole('group', { name: 'Next scheduled' })).not.toBeInTheDocument();
+
+      await choose('All');
+      expect(screen.getByRole('group', { name: 'Next scheduled' })).toHaveTextContent('E1');
+    });
+
+    it('is not there when the stop has a single line', async () => {
+      fetchMock.mockResolvedValue(Response.json(board([bus('16', 4), bus('16', 14)])));
+      await renderStop();
+
+      expect(screen.queryByRole('group', { name: 'Show only one line' })).not.toBeInTheDocument();
+    });
+  });
+
   it('saves the stop to favourites and removes it again', async () => {
     fetchMock.mockResolvedValue(Response.json(board(arrivals)));
     await renderStop();

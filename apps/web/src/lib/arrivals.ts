@@ -34,6 +34,18 @@ export function laterArrival(
   return isAhead ? nextScheduled : null;
 }
 
+/** The line of a bus or tram, as riders know it: "46A", "Green". */
+export function lineOf({ route }: Pick<Arrival, 'route'>): string {
+  return route.shortName ?? route.id;
+}
+
+/** The lines of some arrivals and the chosen one, each one once: 7, 16, 46A, 145, E1. */
+export function linesOf(arrivals: Arrival[], chosen: string | null = null): string[] {
+  const lines = new Set(arrivals.map(lineOf));
+  if (chosen !== null) lines.add(chosen);
+  return [...lines].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+}
+
 /** GTFS route_type of a tram. */
 const TRAM = 0;
 
@@ -83,9 +95,17 @@ export function findRide(arrivals: Arrival[], ride: AlertRide): Arrival | undefi
     .at(0);
 }
 
-/** What to say when no arrivals are left. `stale` means that the last refresh failed. */
-export function emptyMessage(luas: StopArrivals['luas'], stale: boolean): string {
+/**
+ * What to say when no arrivals are left. `stale` means that the last refresh failed, and `line` is
+ * the only one on the page.
+ */
+export function emptyMessage(
+  luas: StopArrivals['luas'],
+  stale: boolean,
+  line: string | null = null,
+): string {
   if (stale) return 'No arrivals left from the last update.';
+  if (line !== null) return `No ${line} in the next two hours.`;
   if (luas?.source === 'forecast') return 'No trams forecast.';
   return 'No buses or trams in the next two hours.';
 }
