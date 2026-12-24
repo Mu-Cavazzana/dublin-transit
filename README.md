@@ -9,11 +9,13 @@ bus or a tram.
 ![The home page on a computer: the live times of three saved stops, next to a map of the bus and Luas stops in the centre of Dublin](docs/images/home.webp)
 
 <p align="center">
-  <img src="docs/images/stop.webp" width="31%" alt="The page of a bus stop: the next buses count down, one of them with an alert that says when to leave">
+  <img src="docs/images/map.webp" width="23%" alt="The home page on a phone, with the search dragged to the bottom of the screen: the map takes the rest">
   &nbsp;
-  <img src="docs/images/alert.webp" width="31%" alt="Setting an alert for a bus: how long you walk to the stop, and when to leave">
+  <img src="docs/images/stop.webp" width="23%" alt="The page of a bus stop: buttons to see a single line, and the next buses count down, one of them with an alert that says when to leave">
   &nbsp;
-  <img src="docs/images/luas.webp" width="31%" alt="The page of a Luas stop: the next trams in each direction">
+  <img src="docs/images/alert.webp" width="23%" alt="Setting an alert for a bus: how long you walk to the stop, and when to leave">
+  &nbsp;
+  <img src="docs/images/luas.webp" width="23%" alt="The page of a Luas stop: the next trams in each direction">
 </p>
 
 There is no public site: you run your own copy with Docker, on your computer or on a server. See
