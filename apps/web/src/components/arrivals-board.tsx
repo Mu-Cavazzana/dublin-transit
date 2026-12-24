@@ -6,10 +6,10 @@ import { useNow } from '@/hooks/use-now';
 import { usePageTitle } from '@/hooks/use-page-title';
 import { useReminders } from '@/hooks/use-reminders';
 import { type Arrival, arrivalKey, type LuasDirection, type StopArrivals } from '@/lib/api';
-import { canBoard, emptyMessage, stillExpected } from '@/lib/arrivals';
+import { canBoard, emptyMessage, laterArrival, stillExpected } from '@/lib/arrivals';
 import { DIRECTION_NAMES, formatAge, isNormalService } from '@/lib/format';
 import { AlertSheet } from './alert-sheet';
-import { ArrivalRow, NextArrival, type Reminder } from './arrival-times';
+import { ArrivalRow, LaterArrival, NextArrival, type Reminder } from './arrival-times';
 import { DataCredits } from './data-credits';
 import { BackIcon } from './icons';
 import { SaveButton } from './save-button';
@@ -47,6 +47,13 @@ export function ArrivalsBoard({
   // A live Luas forecast splits the trams by direction; the timetable fallback does not.
   const byDirection = luas?.source === 'forecast';
   const empty = emptyMessage(luas, stale);
+  const later = laterArrival(data, serverNow);
+  const nothingComing = (
+    <div className="flex flex-col gap-3.5 rounded-2xl bg-surface p-4">
+      <p className="text-[15px]">{empty}</p>
+      {later && <LaterArrival next={later} serverNow={serverNow} />}
+    </div>
+  );
   // This component renders every second: the same array keeps the map from drawing again.
   const mapStops = useMemo(() => [{ ...stop, luas }], [stop, luas]);
   const updated = (
@@ -100,24 +107,26 @@ export function ArrivalsBoard({
               <h2 className="font-display text-lg font-bold">Next trams</h2>
               {updated}
             </div>
-            {(['inbound', 'outbound'] as const).map((direction) => (
-              <DirectionSection
-                key={direction}
-                direction={direction}
-                arrivals={upcoming.filter((arrival) => arrival.direction === direction)}
-                empty={empty}
-                stale={stale}
-                secondsUntil={secondsUntil}
-                reminderOf={reminderOf}
-              />
-            ))}
+            {upcoming.length === 0
+              ? nothingComing
+              : (['inbound', 'outbound'] as const).map((direction) => (
+                  <DirectionSection
+                    key={direction}
+                    direction={direction}
+                    arrivals={upcoming.filter((arrival) => arrival.direction === direction)}
+                    empty={empty}
+                    stale={stale}
+                    secondsUntil={secondsUntil}
+                    reminderOf={reminderOf}
+                  />
+                ))}
           </>
         ) : (
           <TimetableArrivals
             next={next}
             rest={rest}
             updated={updated}
-            empty={empty}
+            nothingComing={nothingComing}
             stale={stale}
             secondsUntil={secondsUntil}
             reminderOf={reminderOf}
@@ -139,7 +148,7 @@ function TimetableArrivals({
   next,
   rest,
   updated,
-  empty,
+  nothingComing,
   stale,
   secondsUntil,
   reminderOf,
@@ -147,7 +156,8 @@ function TimetableArrivals({
   next: Arrival | undefined;
   rest: Arrival[];
   updated: React.ReactNode;
-  empty: string;
+  /** What to show without a next arrival. */
+  nothingComing: React.ReactNode;
   stale: boolean;
   secondsUntil: (arrival: Arrival) => number;
   reminderOf: (arrival: Arrival) => Reminder | undefined;
@@ -163,7 +173,7 @@ function TimetableArrivals({
           reminder={reminderOf(next)}
         />
       ) : (
-        <p className="rounded-2xl bg-surface p-4 text-[15px]">{empty}</p>
+        nothingComing
       )}
 
       <div className="flex items-baseline justify-between gap-3">

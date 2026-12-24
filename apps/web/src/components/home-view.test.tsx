@@ -102,6 +102,7 @@ function respond(url: string) {
           minutes: 15,
         },
       ],
+      nextScheduled: null,
     });
   }
   return new Response('{}', { status: 404 });
@@ -317,6 +318,46 @@ describe('HomeView', () => {
     expect(link).toHaveTextContent('Stop 319 · E2 Harristown');
     expect(link).toHaveTextContent('12 min');
     expect(link).toHaveTextContent('Live');
+  });
+
+  describe('at a stop without buses for hours or days', () => {
+    beforeEach(() => {
+      fetchMock.mockImplementation(async (url: string) => {
+        const response = respond(url);
+        if (!url.includes('/arrivals')) return response;
+        const nextScheduled = {
+          route: { id: 'E1', shortName: 'E1', longName: null, type: 3 },
+          headsign: 'Northwood',
+          scheduledArrival: '2026-12-26T09:05:00Z',
+        };
+        return Response.json({ ...(await response.json()), arrivals: [], nextScheduled });
+      });
+    });
+
+    it('says when the next one is for a saved stop', async () => {
+      saveFavourite(westmoreland);
+      render(<HomeView />);
+      await flush(0);
+
+      const link = screen.getByRole('link', { name: /Westmoreland Street/ });
+      expect(link).toHaveTextContent('Stop 319 · E1 Northwood');
+      expect(link).toHaveTextContent('09:05');
+      expect(link).toHaveTextContent('Sat 26 Dec');
+    });
+
+    it('says when the next one is in the preview', async () => {
+      render(<HomeView />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Map pin Westmoreland Street' }));
+      await flush(0);
+
+      expect(screen.getByText('No buses or trams in the next two hours.')).toBeInTheDocument();
+      const later = screen.getByRole('group', { name: 'Next scheduled' });
+      expect(later).toHaveTextContent('Northwood');
+      expect(later).toHaveTextContent('09:05');
+      expect(later).toHaveTextContent('Sat 26 Dec');
+    });
   });
 
   describe('without a connection', () => {

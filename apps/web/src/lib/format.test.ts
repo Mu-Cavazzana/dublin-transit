@@ -5,6 +5,7 @@ import {
   formatAge,
   formatClock,
   formatCountdown,
+  formatDay,
   formatLeave,
   formatWhen,
   isNormalService,
@@ -49,6 +50,34 @@ describe('formatWhen', () => {
 
   it('shows the clock time an hour or more ahead', () => {
     expect(formatWhen(3600, expected)).toEqual({ value: '23:45', unit: '' });
+  });
+});
+
+describe('formatDay', () => {
+  const now = Date.parse('2026-12-24T23:30:00Z');
+
+  it.each([
+    ['2026-12-24T23:59:00Z', 'Today'],
+    ['2026-12-25T05:30:00Z', 'Tomorrow'],
+    ['2026-12-26T09:05:00Z', 'Sat 26 Dec'],
+    ['2027-01-04T07:25:00Z', 'Mon 4 Jan'],
+  ])('%s → %s', (iso, expected) => {
+    expect(formatDay(iso, now)).toBe(expected);
+  });
+
+  it('uses the days of Dublin, which start an hour earlier in summer', () => {
+    const evening = Date.parse('2026-07-01T22:30:00Z');
+
+    expect(formatDay('2026-07-01T22:50:00Z', evening)).toBe('Today');
+    expect(formatDay('2026-07-01T23:10:00Z', evening)).toBe('Tomorrow');
+  });
+
+  it('knows tomorrow in the nights when the clocks change', () => {
+    // 25 October 2026 has 25 hours in Dublin, and 28 March 2027 has 23.
+    expect(formatDay('2026-10-26T06:00:00Z', Date.parse('2026-10-24T23:10:00Z'))).toBe('Tomorrow');
+    expect(formatDay('2027-03-28T23:10:00Z', Date.parse('2027-03-27T23:50:00Z'))).toBe(
+      'Mon 29 Mar',
+    );
   });
 });
 

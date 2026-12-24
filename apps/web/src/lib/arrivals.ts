@@ -1,4 +1,4 @@
-import type { Arrival, NewBusAlert, NewTramAlert, StopArrivals } from './api';
+import type { Arrival, NewBusAlert, NewTramAlert, NextScheduled, StopArrivals } from './api';
 
 /** An arrival stays listed for this long after its expected time, in case the bus is late. */
 const GRACE_MS = 30_000;
@@ -19,6 +19,19 @@ export function stillExpected(arrivals: Arrival[], serverNow: number): Arrival[]
 /** False when the bus is cancelled or will not stop here. */
 export function canBoard(arrival: Arrival): boolean {
   return arrival.status === 'realtime' || arrival.status === 'scheduled';
+}
+
+/**
+ * The first bus or tram of the timetable after hours without any, until it is gone. Arrivals that
+ * this device kept from an older version of the app do not have it.
+ */
+export function laterArrival(
+  { nextScheduled }: Partial<Pick<StopArrivals, 'nextScheduled'>>,
+  serverNow: number,
+): NextScheduled | null {
+  const isAhead =
+    nextScheduled && Date.parse(nextScheduled.scheduledArrival) > serverNow - GRACE_MS;
+  return isAhead ? nextScheduled : null;
 }
 
 /** GTFS route_type of a tram. */

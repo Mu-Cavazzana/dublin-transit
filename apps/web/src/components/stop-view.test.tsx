@@ -70,6 +70,13 @@ const arrivals = [
   }),
 ];
 
+/** The first bus after Christmas Day, when there are none. */
+const onSaturday: StopArrivals['nextScheduled'] = {
+  route: { id: 'E1', shortName: 'E1', longName: null, type: 3 },
+  headsign: 'Northwood',
+  scheduledArrival: '2026-12-26T09:05:00Z',
+};
+
 /** A request that never gets an answer: it only ends when the caller gives up. */
 const hangingRequest = (_url: string, { signal }: RequestInit) =>
   new Promise<Response>((_resolve, reject) => {
@@ -214,8 +221,20 @@ describe('StopView', () => {
       fetchMock.mockResolvedValue(ranelagh([], 'Green Line: no service until 05:30.'));
       await renderStop('8220GA00074');
 
-      expect(screen.getAllByText('No trams forecast.')).toHaveLength(2);
+      expect(screen.getByText('No trams forecast.')).toBeInTheDocument();
       expect(screen.queryByText(/next two hours/)).not.toBeInTheDocument();
+    });
+
+    it('says when the next tram of the timetable is when the live forecast is empty', async () => {
+      const answer = (await ranelagh([], null).json()) as StopArrivals;
+      const route = { id: 'GREEN', shortName: 'Green', longName: null, type: 0 };
+      const nextScheduled = { ...onSaturday, route, headsign: 'Brides Glen' };
+      fetchMock.mockResolvedValue(Response.json({ ...answer, nextScheduled }));
+      await renderStop('8220GA00074');
+
+      const later = screen.getByRole('group', { name: 'Next scheduled' });
+      expect(later).toHaveTextContent('Brides Glen');
+      expect(later).toHaveTextContent('Sat 26 Dec');
     });
 
     it('keeps a tram that is due on the page until the next refresh', async () => {
@@ -515,5 +534,26 @@ describe('StopView', () => {
     await renderStop();
 
     expect(screen.getByText('No buses or trams in the next two hours.')).toBeInTheDocument();
+  });
+
+  it('says when the next bus is after hours or days without any', async () => {
+    fetchMock.mockResolvedValue(Response.json({ ...board([]), nextScheduled: onSaturday }));
+    await renderStop();
+
+    const later = screen.getByRole('group', { name: 'Next scheduled' });
+    expect(later).toHaveTextContent('E1');
+    expect(later).toHaveTextContent('Northwood');
+    expect(later).toHaveTextContent('09:05');
+    expect(later).toHaveTextContent('Sat 26 Dec');
+  });
+
+  it('says when the next bus is if the ones on the list are cancelled', async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({ ...board([arrivals[2]]), nextScheduled: onSaturday }),
+    );
+    await renderStop();
+
+    expect(screen.getByRole('listitem')).toHaveTextContent('Cancelled');
+    expect(screen.getByRole('group', { name: 'Next scheduled' })).toHaveTextContent('09:05');
   });
 });

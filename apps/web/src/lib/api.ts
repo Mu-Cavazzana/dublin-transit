@@ -18,6 +18,7 @@ export type {
   NewAlert,
   NewBusAlert,
   NewTramAlert,
+  NextScheduled,
   StopArrivals,
   StopList,
   StopSummary,

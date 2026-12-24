@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { useFavourites } from '@/hooks/use-favourites';
 import { useNow } from '@/hooks/use-now';
 import { useStopArrivals } from '@/hooks/use-stop-arrivals';
-import { canBoard, stillExpected } from '@/lib/arrivals';
+import { canBoard, laterArrival, stillExpected } from '@/lib/arrivals';
 import type { FavouriteStop } from '@/lib/favourites';
-import { formatWhen, stopKind } from '@/lib/format';
+import { formatClock, formatDay, formatWhen, stopKind } from '@/lib/format';
 import { ChevronIcon, StarIcon } from './icons';
 import { ArrivalSource, LuasLineDot, RowIcon } from './ui';
 
@@ -45,6 +45,7 @@ function SavedStopRow({ stop }: { stop: FavouriteStop }) {
   if (state.status === 'ready') {
     const serverNow = now + state.clockOffsetMs;
     const next = stillExpected(state.data.arrivals, serverNow).find(canBoard);
+    const later = laterArrival(state.data, serverNow);
     if (next) {
       const time = formatWhen(
         (Date.parse(next.expectedArrival) - serverNow) / 1000,
@@ -54,6 +55,17 @@ function SavedStopRow({ stop }: { stop: FavouriteStop }) {
       when = {
         value: time.unit ? `${time.value} ${time.unit}` : time.value,
         source: <ArrivalSource arrival={next} stale={state.stale} />,
+      };
+    } else if (later) {
+      detail =
+        `${label} · ${later.route.shortName ?? later.route.id} ${later.headsign ?? ''}`.trim();
+      when = {
+        value: formatClock(later.scheduledArrival),
+        source: (
+          <span className="text-xs font-semibold text-muted">
+            {formatDay(later.scheduledArrival, serverNow)}
+          </span>
+        ),
       };
     } else if (state.stale) {
       detail = `${label} · Offline`;

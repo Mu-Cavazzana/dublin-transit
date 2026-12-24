@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Arrival, StopArrivals } from './api';
-import { canBoard, emptyMessage, findRide, rideOf, stillExpected } from './arrivals';
+import { canBoard, emptyMessage, findRide, laterArrival, rideOf, stillExpected } from './arrivals';
 
 const NOW = Date.parse('2026-12-21T22:40:00Z');
 
@@ -109,6 +109,24 @@ describe('findRide', () => {
     const moved = tram(600 + change);
 
     expect(findRide([moved], rideOf(tram(600), 'S1')!)).toBe(expected ? moved : undefined);
+  });
+});
+
+describe('laterArrival', () => {
+  const nextScheduled = {
+    route: { id: 'E1', shortName: 'E1', longName: null, type: 3 },
+    headsign: 'Northwood',
+    scheduledArrival: '2026-12-26T09:05:00Z',
+  };
+  const due = Date.parse(nextScheduled.scheduledArrival);
+
+  it('is the next one of the timetable until it is gone', () => {
+    expect(laterArrival({ nextScheduled }, due - 60_000)).toBe(nextScheduled);
+    expect(laterArrival({ nextScheduled }, due + 60_000)).toBeNull();
+  });
+
+  it('is null in arrivals that a device kept before the API had it', () => {
+    expect(laterArrival({}, due)).toBeNull();
   });
 });
 

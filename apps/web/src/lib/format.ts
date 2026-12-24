@@ -36,6 +36,29 @@ export function formatClock(iso: string): string {
   }).format(new Date(iso));
 }
 
+/** The day an instant falls on in Dublin, as the epoch milliseconds of that date in UTC. */
+function dublinDay(time: number): number {
+  const parts = new Intl.DateTimeFormat('en-IE', {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    timeZone: 'Europe/Dublin',
+  }).formatToParts(time);
+  const valueOf = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  return Date.UTC(valueOf('year'), valueOf('month') - 1, valueOf('day'));
+}
+
+/** The day of an arrival in Dublin: "Today", "Tomorrow" or "Sat 26 Dec". `now` is in ms. */
+export function formatDay(iso: string, now: number): string {
+  const day = dublinDay(Date.parse(iso));
+  const daysAhead = (day - dublinDay(now)) / 86_400_000;
+  if (daysAhead === 0) return 'Today';
+  if (daysAhead === 1) return 'Tomorrow';
+  const part = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('en-IE', { ...options, timeZone: 'UTC' }).format(day);
+  return `${part({ weekday: 'short' })} ${part({ day: 'numeric', month: 'short' })}`;
+}
+
 /** What an alert waits for: "Leave at 22:47", then "Time to leave". Both in epoch milliseconds. */
 export function formatLeave(leaveAt: number, now: number): string {
   return leaveAt > now
