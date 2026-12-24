@@ -4,6 +4,7 @@ import { REFRESH_MS } from '@/hooks/use-stop-arrivals';
 import { AREA_DELAY_MS } from '@/hooks/use-stops-in-area';
 import type { StopSummary } from '@/lib/api';
 import { readFavourites, saveFavourite } from '@/lib/favourites';
+import type { LngLat } from '@/lib/geo';
 import { HomeView } from './home-view';
 import type { MapView } from './stops-map';
 
@@ -39,12 +40,14 @@ vi.mock('./stops-map', () => ({
     stops,
     onSelect,
     onViewChange,
+    initialCentre,
   }: {
     stops: StopSummary[];
     onSelect: (stop: StopSummary) => void;
     onViewChange: (view: MapView) => void;
+    initialCentre?: LngLat;
   }) => (
-    <div data-testid="map">
+    <div data-testid="map" data-centre={initialCentre?.join()}>
       <button type="button" onClick={() => onViewChange(cityView)}>
         Show the city centre
       </button>
@@ -142,6 +145,17 @@ describe('HomeView', () => {
       'Stop 319',
     );
     expect(within(list).getByRole('button', { name: /Aston Quay/ })).toBeInTheDocument();
+  });
+
+  it('opens the map where it was on the last visit', () => {
+    const { unmount } = render(<HomeView />);
+    expect(screen.getByTestId('map')).not.toHaveAttribute('data-centre');
+    fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+    unmount();
+
+    render(<HomeView />);
+
+    expect(screen.getByTestId('map')).toHaveAttribute('data-centre', cityView.centre.join());
   });
 
   it('asks to zoom in instead of loading a whole region', async () => {

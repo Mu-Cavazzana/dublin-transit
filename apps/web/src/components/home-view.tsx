@@ -8,6 +8,7 @@ import { useStopsInArea } from '@/hooks/use-stops-in-area';
 import type { StopSummary } from '@/lib/api';
 import { distanceMetres, formatWalk, type LngLat } from '@/lib/geo';
 import { openKeyboard } from '@/lib/keyboard';
+import { keepMapPlace, readMapPlace } from '@/lib/map-place';
 import { DataCredits } from './data-credits';
 import { BusIcon, ChevronIcon, LocateIcon, SearchIcon, TramIcon } from './icons';
 import { SavedStops } from './saved-stops';
@@ -52,6 +53,8 @@ function areaNote(area: ReturnType<typeof useStopsInArea>): string | null {
  */
 export function HomeView() {
   const [view, setView] = useState<MapView | null>(null);
+  /** Where the map was on the last visit. */
+  const [lastPlace] = useState(readMapPlace);
   const [selected, setSelected] = useState<StopSummary | null>(null);
   const [camera, setCamera] = useState<CameraTarget | null>(null);
   const area = useStopsInArea(view);
@@ -132,7 +135,12 @@ export function HomeView() {
           stops={stops}
           selectedId={selected?.id}
           onSelect={select}
-          onViewChange={setView}
+          onViewChange={(next) => {
+            setView(next);
+            keepMapPlace(next);
+          }}
+          initialCentre={lastPlace?.centre}
+          initialZoom={lastPlace?.zoom}
           userPosition={userPosition}
           camera={camera}
           uncovered={floating}
