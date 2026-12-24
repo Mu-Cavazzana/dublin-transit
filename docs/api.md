@@ -68,7 +68,7 @@ Lists the next arrivals at a stop: the timetable, adjusted with realtime predict
 | Parameter | Description                                                                              |
 | --------- | ---------------------------------------------------------------------------------------- |
 | `id`      | A GTFS `stop_id`, as in `GET /stops`. A station lists the arrivals of all its platforms. |
-| `limit`   | How many arrivals to return: default 10, at most 50.                                     |
+| `limit`   | How many arrivals to return: default 10, at most 200.                                    |
 
 ```bash
 curl "http://localhost:3000/stops/8220DB000319/arrivals?limit=5"
@@ -353,7 +353,7 @@ Except for `/health`, errors have a `message` that says what is wrong:
 
 ```json
 {
-  "message": "limit must be between 1 and 50",
+  "message": "limit must be between 1 and 200",
   "error": "Bad Request",
   "statusCode": 400
 }
