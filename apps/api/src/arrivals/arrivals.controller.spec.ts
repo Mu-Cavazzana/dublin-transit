@@ -14,7 +14,13 @@ describe('ArrivalsController', () => {
     expect(getArrivals).toHaveBeenCalledWith('S1', 5);
   });
 
-  it.each([0, 51])('rejects limit=%i', (limit) => {
+  it('can give every arrival of the next two hours at the busiest stops', async () => {
+    await controller.getArrivals('S1', 200);
+
+    expect(getArrivals).toHaveBeenCalledWith('S1', 200);
+  });
+
+  it.each([0, 201])('rejects limit=%i', (limit) => {
     expect(() => controller.getArrivals('S1', limit)).toThrow(BadRequestException);
     expect(getArrivals).not.toHaveBeenCalled();
   });

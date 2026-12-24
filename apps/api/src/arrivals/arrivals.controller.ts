@@ -12,7 +12,8 @@ import { TextPipe } from '../common/text.pipe';
 import { ArrivalsService } from './arrivals.service';
 
 export const DEFAULT_LIMIT = 10;
-export const MAX_LIMIT = 50;
+/** More than the busiest stops of Dublin have in two hours, so a page can ask for all of them. */
+export const MAX_LIMIT = 200;
 
 @Controller('stops')
 export class ArrivalsController {
