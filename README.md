@@ -21,7 +21,8 @@ There is no public site: you run your own copy with Docker, on your computer or 
 
 ## What it does
 
-- **Map and search:** find a stop on the map, near you, or by its name or number.
+- **Map and search:** find a stop on the map, near you, or by its name or number. On a phone, drag
+  the search down to see more of the map. The app opens where you left it.
 - **Live arrivals:** the next buses and trams, with a countdown that refreshes every 30 seconds.
   Without live data it shows the timetable, and when nothing is coming, the day and time of the
   next one. At a busy stop you can choose to see a single line.
@@ -86,6 +87,8 @@ Then open http://localhost:3001.
 - [x] **v0.4 Luas:** next trams per Luas stop from the Luas real-time forecasting API.
 - [x] **v1.0 Release:** "time to leave" alert, installable PWA, Playwright tests and a Docker
       Compose setup that runs the whole app on your own computer or server.
+- [x] **v1.1 Map and stops:** a search that drags out of the way of the map, the next departure when
+      nothing is coming, a filter by line, and a map that opens where you left it.
 
 ## Tech stack
 
