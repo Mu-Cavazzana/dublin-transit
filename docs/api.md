@@ -99,7 +99,8 @@ curl "http://localhost:3000/stops/8220DB000319/arrivals?limit=5"
       "delaySeconds": 120,
       "minutes": 7
     }
-  ]
+  ],
+  "nextScheduled": null
 }
 ```
 
@@ -117,6 +118,18 @@ How it works:
 - It covers the next two hours, whichever service day the trips belong to: around midnight that
   can be the day before (`24:20:00`) or the day after (`00:20:00`). A late bus stays listed until
   two hours after its scheduled time.
+- When nothing is coming in those two hours, `nextScheduled` is the first bus or tram of the
+  timetable after them, up to two weeks ahead. Buses that are canceled or will not stop here do not
+  count as coming. It has the `route`, the `headsign` and the `scheduledArrival`, as in `arrivals`:
+
+  ```json
+  {
+    "route": { "id": "5249_119606", "shortName": "46A", "longName": null, "type": 3 },
+    "headsign": "Dun Laoghaire",
+    "scheduledArrival": "2026-12-26T09:05:00.000Z"
+  }
+  ```
+
 - Nobody can board at the last stop of a trip, so its arrivals do not list that trip.
 - When the feed has no prediction for the stop itself, the delay of the closest earlier stop on
   the same trip carries forward, as the GTFS-Realtime spec describes. A stop marked `NO_DATA` ends
@@ -165,14 +178,16 @@ forecast instead of the timetable:
       "delaySeconds": null,
       "minutes": 0
     }
-  ]
+  ],
+  "nextScheduled": null
 }
 ```
 
 - `direction` is `inbound` (towards the city centre) or `outbound`. `message` is the line's
   service message, such as a disruption notice.
 - `source` says where the arrivals come from: `forecast`, or `timetable` while the forecast is
-  unavailable. An empty list from a `forecast` means the Luas API lists no trams right now.
+  unavailable. An empty list from a `forecast` means the Luas API lists no trams right now. Then
+  `nextScheduled` is the next tram of the timetable, which can be less than two hours ahead.
 - A forecast gives the time of arrival, not a delay, and names no trip, so `tripId`,
   `scheduledArrival` and `delaySeconds` are `null`.
 - Forecasts are cached in Redis for 20 seconds, so riders on the same stop share one call to the

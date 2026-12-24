@@ -23,7 +23,8 @@ There is no public site: you run your own copy with Docker, on your computer or 
 
 - **Map and search:** find a stop on the map, near you, or by its name or number.
 - **Live arrivals:** the next buses and trams, with a countdown that refreshes every 30 seconds.
-  Without live data it shows the timetable.
+  Without live data it shows the timetable, and when nothing is coming, the day and time of the
+  next one.
 - **Luas:** the trams in each direction, with the line's service message.
 - **"Time to leave" alert:** pick a bus or a tram and say how long you walk to the stop. A
   notification tells you when to go, even with the app closed. It follows the live times, and says
