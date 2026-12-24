@@ -7,7 +7,7 @@ import type {
   Map as MapLibreMap,
   Marker,
 } from 'maplibre-gl';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { StopSummary } from '@/lib/api';
 import { DEFAULT_ZOOM, DUBLIN_CENTRE, type LngLat, MAP_STYLE_URL } from '@/lib/geo';
 
@@ -32,6 +32,11 @@ interface StopsMapProps {
   onViewChange?: (view: MapView) => void;
   userPosition?: LngLat | null;
   camera?: CameraTarget | null;
+  /**
+   * Nothing takes the space under the map. When this changes, the map grows or shrinks at its
+   * bottom edge, and what it shows does not move.
+   */
+  uncovered?: boolean;
   initialCentre?: LngLat;
   initialZoom?: number;
   /** A static map that only shows where things are. */
@@ -94,6 +99,7 @@ export function StopsMap({
   onViewChange,
   userPosition = null,
   camera = null,
+  uncovered = false,
   initialCentre = DUBLIN_CENTRE,
   initialZoom = DEFAULT_ZOOM,
   interactive = true,
@@ -257,6 +263,17 @@ export function StopsMap({
       }
     });
   }, [ready, userPosition]);
+
+  // MapLibre keeps the centre when its size changes, which moves everything else. This is done
+  // before the browser paints, so that no part of the map is blank.
+  useLayoutEffect(() => {
+    const map = mapRef.current;
+    if (!map || map.isMoving()) return;
+    const { clientWidth, clientHeight } = map.getContainer();
+    map.jumpTo({ center: map.unproject([clientWidth / 2, clientHeight / 2]) });
+    map.resize();
+    map.redraw();
+  }, [uncovered]);
 
   useEffect(() => {
     if (!settled || !camera || camera.seq === lastMove.current) return;

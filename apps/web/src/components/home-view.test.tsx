@@ -216,6 +216,82 @@ describe('HomeView', () => {
     });
   });
 
+  describe('with the sheet down', () => {
+    const showMap = () => screen.getByRole('button', { name: 'Show more of the map' });
+    const showList = () => screen.getByRole('button', { name: 'Show the list of stops' });
+
+    it('goes down and up with the handle, for those who cannot drag', () => {
+      render(<HomeView />);
+
+      fireEvent.click(showMap());
+      expect(screen.queryByRole('button', { name: 'Show more of the map' })).toBeNull();
+
+      fireEvent.click(showList());
+      expect(showMap()).toBeInTheDocument();
+    });
+
+    it('says on the map why it has no stops', async () => {
+      render(<HomeView />);
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+      await flush();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+      fireEvent.click(showMap());
+
+      expect(screen.getByRole('status')).toHaveTextContent('Zoom in on the map to see its stops.');
+    });
+
+    it('comes up for a stop and goes back down after it', async () => {
+      render(<HomeView />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+      await flush();
+      fireEvent.click(showMap());
+
+      fireEvent.click(screen.getByRole('button', { name: 'Map pin Aston Quay' }));
+      await flush(0);
+      expect(screen.getByRole('heading', { name: 'Aston Quay' })).toHaveFocus();
+      expect(showMap()).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Close stop' }));
+      expect(showList()).toBeInTheDocument();
+      // The row of the stop cannot be seen, so the focus does not go there.
+      expect(screen.getByRole('link', { name: 'Find a stop' })).toHaveFocus();
+    });
+
+    it('closes the stop when its sheet goes down', async () => {
+      render(<HomeView />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Map pin Aston Quay' }));
+      await flush(0);
+
+      fireEvent.click(showMap());
+
+      expect(screen.queryByRole('heading', { name: 'Aston Quay' })).not.toBeInTheDocument();
+      expect(showList()).toBeInTheDocument();
+    });
+
+    it('comes up to explain that location is turned off', async () => {
+      vi.stubGlobal('navigator', {
+        geolocation: {
+          getCurrentPosition: (
+            _success: PositionCallback,
+            failure: (error: Partial<GeolocationPositionError>) => void,
+          ) => failure({ code: 1, PERMISSION_DENIED: 1 }),
+        },
+      });
+      render(<HomeView />);
+      fireEvent.click(showMap());
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Nearby' }));
+      });
+
+      expect(showMap()).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Location is turned off');
+    });
+  });
+
   it('lists saved stops with their next bus', async () => {
     saveFavourite(westmoreland);
     render(<HomeView />);
