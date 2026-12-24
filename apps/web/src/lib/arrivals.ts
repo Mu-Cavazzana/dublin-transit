@@ -7,10 +7,16 @@ const GRACE_MS = 30_000;
  * 30 seconds. A tram that is due needs longer, or it would vanish and come back.
  */
 const FORECAST_GRACE_MS = 60_000;
+/** A bus without a live signal stays for longer, as in the API: it may only be late. */
+const NO_SIGNAL_MS = 10 * 60_000;
 
 /** The arrivals that may still come. `serverNow` is in epoch milliseconds. */
 export function stillExpected(arrivals: Arrival[], serverNow: number): Arrival[] {
   return arrivals.filter((arrival) => {
+    if (hasNoSignal(arrival)) {
+      const latest = Math.max(Date.parse(arrival.expectedArrival), lastExpected(arrival));
+      return latest > serverNow - NO_SIGNAL_MS;
+    }
     const grace = arrival.direction === null ? GRACE_MS : FORECAST_GRACE_MS;
     return Date.parse(arrival.expectedArrival) > serverNow - grace;
   });
@@ -19,6 +25,30 @@ export function stillExpected(arrivals: Arrival[], serverNow: number): Arrival[]
 /** False when the bus is cancelled or will not stop here. */
 export function canBoard(arrival: Arrival): boolean {
   return arrival.status === 'realtime' || arrival.status === 'scheduled';
+}
+
+/**
+ * True for a bus that should be on its way while nobody knows where it is. Arrivals that this
+ * device kept from an older version of the app do not say it.
+ */
+export function hasNoSignal({ noSignal }: Partial<Pick<Arrival, 'noSignal'>>): boolean {
+  return Boolean(noSignal);
+}
+
+/** True for a bus or tram that the rider can wait for: it runs, and nothing suggests otherwise. */
+export function canCountOn(arrival: Arrival): boolean {
+  return canBoard(arrival) && !hasNoSignal(arrival);
+}
+
+/**
+ * When it arrives as far as anybody knows, in epoch milliseconds. A bus without a live signal
+ * shows its time of the timetable, but this one has its last known delay.
+ */
+export function lastExpected({
+  expectedArrival,
+  noSignal,
+}: Pick<Arrival, 'expectedArrival'> & Partial<Pick<Arrival, 'noSignal'>>): number {
+  return Date.parse(expectedArrival) + (noSignal?.delaySeconds ?? 0) * 1000;
 }
 
 /**

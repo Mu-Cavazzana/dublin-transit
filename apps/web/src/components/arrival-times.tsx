@@ -1,10 +1,13 @@
-import type { Arrival, NextScheduled } from '@/lib/api';
+import { type Arrival, arrivalKey, type NextScheduled } from '@/lib/api';
+import { hasNoSignal } from '@/lib/arrivals';
 import {
   CLOCK_SECONDS,
   describeStatus,
+  explainNoSignal,
   formatClock,
   formatCountdown,
   formatDay,
+  formatDue,
   formatWhen,
 } from '@/lib/format';
 import { BellIcon, ChevronIcon } from './icons';
@@ -71,19 +74,94 @@ export function NextArrival({ arrival, seconds, stale, reminder }: ArrivalProps)
         </div>
       </div>
       {reminder && (
-        <button
-          type="button"
-          onClick={reminder.onOpen}
-          aria-haspopup="dialog"
-          aria-label={describeReminder(reminder, arrival)}
-          className="flex min-h-12 items-center gap-2.5 border-t border-white/20 px-4 text-[15px] font-semibold"
-        >
-          <BellIcon size={18} filled={reminder.label !== null} />
-          {reminder.label ?? 'Remind me when to leave'}
-          <ChevronIcon size={16} className="ml-auto text-[#cfcfcf]" />
-        </button>
+        <ReminderBar reminder={reminder} arrival={arrival} className="border-white/20" />
       )}
     </section>
+  );
+}
+
+/** The button of a reminder, along the bottom of a card. */
+function ReminderBar({
+  reminder,
+  arrival,
+  className,
+}: {
+  reminder: Reminder;
+  arrival: Arrival;
+  className: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={reminder.onOpen}
+      aria-haspopup="dialog"
+      aria-label={describeReminder(reminder, arrival)}
+      className={`flex min-h-12 items-center gap-2.5 border-t px-4 text-[15px] font-semibold ${className}`}
+    >
+      <BellIcon size={18} filled={reminder.label !== null} />
+      {reminder.label ?? 'Remind me when to leave'}
+      <ChevronIcon size={16} className="ml-auto opacity-80" />
+    </button>
+  );
+}
+
+/**
+ * The buses that should come before the next one, but have no live signal: what is known about
+ * them, without a countdown that would only be a guess.
+ */
+export function NoSignalBox({
+  arrivals,
+  serverNow,
+  reminderOf,
+}: {
+  arrivals: Arrival[];
+  serverNow: number;
+  reminderOf: (arrival: Arrival) => Reminder | undefined;
+}) {
+  return (
+    <section aria-label="No live signal" className="rounded-2xl border-2 border-ink">
+      <ul className="flex flex-col divide-y divide-line">
+        {arrivals.map((arrival) => {
+          const { expectedArrival } = arrival;
+          const due = formatDue((Date.parse(expectedArrival) - serverNow) / 1000, expectedArrival);
+          const { known, doubt } = explainNoSignal(arrival, serverNow);
+          const reminder = reminderOf(arrival);
+          return (
+            <li key={arrivalKey(arrival)} className="flex flex-col">
+              <div className="flex flex-col gap-2.5 px-3.5 py-3">
+                <div className="flex items-center gap-3.5">
+                  <RouteBadge route={arrival.route} />
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="truncate font-semibold">{destinationOf(arrival)}</span>
+                    <span className="text-[13px] font-semibold text-danger">No live signal</span>
+                  </div>
+                  <ArrivalTime {...due} />
+                </div>
+                <p className="text-sm">
+                  {known} {doubt && <strong className="font-semibold">{doubt}</strong>}
+                </p>
+              </div>
+              {reminder && (
+                <ReminderBar reminder={reminder} arrival={arrival} className="border-line" />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+const destinationOf = ({ headsign, route }: Pick<Arrival, 'headsign' | 'route'>) =>
+  headsign ?? route.longName ?? 'Unknown destination';
+
+/** The time of an arrival at the end of its row, with its unit or a note under it. */
+function ArrivalTime({ value, unit }: { value: string; unit: string }) {
+  return (
+    <div className="flex shrink-0 flex-col items-end">
+      <span className="font-display text-lg leading-tight font-bold tabular-nums">{value}</span>
+      {unit && <span className="text-xs text-muted">{unit}</span>}
+    </div>
   );
 }
 
@@ -100,36 +178,24 @@ export function ArrivalRow({
 }: ArrivalProps & { alignTime?: boolean }) {
   const status = describeStatus(arrival, stale);
   const gone = arrival.status === 'canceled' || arrival.status === 'skipped';
-  const time = formatWhen(seconds, arrival.expectedArrival);
+  const time = gone
+    ? { value: '–', unit: formatClock(arrival.scheduledArrival ?? arrival.expectedArrival) }
+    : hasNoSignal(arrival)
+      ? formatDue(seconds, arrival.expectedArrival)
+      : formatWhen(seconds, arrival.expectedArrival);
   return (
     <li className="relative flex min-h-16 items-center gap-3.5 border-b border-line py-2">
       <RouteBadge route={arrival.route} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className={`truncate font-semibold ${gone ? 'line-through' : ''}`}>
-          {arrival.headsign ?? arrival.route.longName ?? 'Unknown destination'}
+          {destinationOf(arrival)}
         </span>
         <span className={`text-[13px] font-medium ${TONE_COLOUR[status.tone]}`}>
           {status.label}
         </span>
         {reminder?.label && <span className="text-[13px] font-semibold">{reminder.label}</span>}
       </div>
-      <div className="flex shrink-0 flex-col items-end">
-        {gone ? (
-          <>
-            <span className="font-display text-lg leading-tight font-bold">–</span>
-            <span className="text-xs text-muted">
-              {formatClock(arrival.scheduledArrival ?? arrival.expectedArrival)}
-            </span>
-          </>
-        ) : (
-          <>
-            <span className="font-display text-lg leading-tight font-bold tabular-nums">
-              {time.value}
-            </span>
-            {time.unit && <span className="text-xs text-muted">{time.unit}</span>}
-          </>
-        )}
-      </div>
+      <ArrivalTime {...time} />
       {reminder ? (
         <button
           type="button"
@@ -155,17 +221,13 @@ export function LaterArrival({ next, serverNow }: { next: NextScheduled; serverN
     <div role="group" aria-label="Next scheduled" className="flex items-center gap-3.5">
       <RouteBadge route={next.route} tone="dark" />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate font-semibold">
-          {next.headsign ?? next.route.longName ?? 'Unknown destination'}
-        </span>
+        <span className="truncate font-semibold">{destinationOf(next)}</span>
         <span className="text-[13px] font-medium text-muted">Next scheduled</span>
       </div>
-      <div className="flex shrink-0 flex-col items-end">
-        <span className="font-display text-lg leading-tight font-bold tabular-nums">
-          {formatClock(next.scheduledArrival)}
-        </span>
-        <span className="text-xs text-muted">{formatDay(next.scheduledArrival, serverNow)}</span>
-      </div>
+      <ArrivalTime
+        value={formatClock(next.scheduledArrival)}
+        unit={formatDay(next.scheduledArrival, serverNow)}
+      />
     </div>
   );
 }

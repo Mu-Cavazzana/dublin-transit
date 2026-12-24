@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { Arrival, StopArrivals } from './api';
 import {
   canBoard,
+  canCountOn,
   emptyMessage,
   findRide,
+  lastExpected,
   laterArrival,
   linesOf,
   rideOf,
@@ -22,9 +24,24 @@ const arrival = (overrides: Partial<Arrival>): Arrival => ({
   expectedArrival: new Date(NOW).toISOString(),
   delaySeconds: null,
   minutes: 0,
+  noSignal: null,
   ...overrides,
 });
 const dueAt = (seconds: number) => new Date(NOW + seconds * 1000).toISOString();
+
+/** A bus of the timetable that lost its live signal, or never had one. */
+const lost = (seconds: number, delaySeconds: number | null = null): Arrival =>
+  arrival({
+    status: 'scheduled',
+    expectedArrival: dueAt(seconds),
+    noSignal: { lastSeenAt: delaySeconds === null ? null : dueAt(-300), delaySeconds },
+  });
+/** As this device kept it from version 1.1 of the app. */
+const fromOldVersion = (overrides: Partial<Arrival>): Arrival => {
+  const kept = arrival(overrides);
+  Reflect.deleteProperty(kept, 'noSignal');
+  return kept;
+};
 
 describe('stillExpected', () => {
   it.each([
@@ -34,6 +51,12 @@ describe('stillExpected', () => {
     // A forecast in whole minutes can be 20 s old, and the page asks again after 30 s.
     ['a tram due 59 s ago', arrival({ direction: 'inbound', expectedArrival: dueAt(-59) }), true],
     ['a tram due 60 s ago', arrival({ direction: 'inbound', expectedArrival: dueAt(-60) }), false],
+    ['a bus without a signal due 9:59 ago', lost(-599), true],
+    ['a bus without a signal due 10:00 ago', lost(-600), false],
+    ['one that was early, due 9:59 ago', lost(-599, -300), true],
+    ['one that was 5 min late, due 14:59 ago', lost(-899, 300), true],
+    ['one that was 5 min late, due 15:00 ago', lost(-900, 300), false],
+    ['a kept bus due 30 s ago', fromOldVersion({ expectedArrival: dueAt(-30) }), false],
   ])('%s → %s', (_label, value, expected) => {
     expect(stillExpected([value], NOW)).toEqual(expected ? [value] : []);
   });
@@ -47,6 +70,30 @@ describe('canBoard', () => {
     ['skipped', false],
   ] as const)('%s → %s', (status, expected) => {
     expect(canBoard(arrival({ status }))).toBe(expected);
+  });
+});
+
+describe('canCountOn', () => {
+  it.each([
+    ['a live bus', arrival({}), true],
+    ['a bus of the timetable', arrival({ status: 'scheduled' }), true],
+    ['a kept bus', fromOldVersion({ status: 'scheduled' }), true],
+    ['a bus without a signal', lost(300), false],
+    ['a cancelled bus', arrival({ status: 'canceled' }), false],
+  ])('%s → %s', (_label, value, expected) => {
+    expect(canCountOn(value)).toBe(expected);
+  });
+});
+
+describe('lastExpected', () => {
+  it('adds the last known delay of a bus that lost its signal', () => {
+    expect(lastExpected(lost(300, 120))).toBe(NOW + 420_000);
+    expect(lastExpected(lost(300, -120))).toBe(NOW + 180_000);
+    expect(lastExpected(lost(300))).toBe(NOW + 300_000);
+    // The time of a live bus already has its delay.
+    expect(lastExpected(arrival({ expectedArrival: dueAt(300), delaySeconds: 120 }))).toBe(
+      NOW + 300_000,
+    );
   });
 });
 

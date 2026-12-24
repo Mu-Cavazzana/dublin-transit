@@ -5,8 +5,8 @@ import { useEffect, useRef } from 'react';
 import { useNow } from '@/hooks/use-now';
 import { useStopArrivals } from '@/hooks/use-stop-arrivals';
 import { arrivalKey, type StopSummary } from '@/lib/api';
-import { canBoard, emptyMessage, laterArrival, stillExpected } from '@/lib/arrivals';
-import { formatWhen } from '@/lib/format';
+import { canBoard, emptyMessage, hasNoSignal, laterArrival, stillExpected } from '@/lib/arrivals';
+import { formatClock, formatWhen } from '@/lib/format';
 import { LaterArrival } from './arrival-times';
 import { CloseIcon } from './icons';
 import { SaveButton } from './save-button';
@@ -93,10 +93,11 @@ export function StopPreview({
             return (
               <ul className="flex gap-2">
                 {next.map((arrival) => {
-                  const when = formatWhen(
-                    (Date.parse(arrival.expectedArrival) - serverNow) / 1000,
-                    arrival.expectedArrival,
-                  );
+                  const { expectedArrival } = arrival;
+                  const seconds = (Date.parse(expectedArrival) - serverNow) / 1000;
+                  const when = hasNoSignal(arrival)
+                    ? { value: formatClock(expectedArrival), unit: '' }
+                    : formatWhen(seconds, expectedArrival);
                   return (
                     <li
                       key={arrivalKey(arrival)}

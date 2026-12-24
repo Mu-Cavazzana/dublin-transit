@@ -33,6 +33,7 @@ const last: StopArrivals = {
       expectedArrival: minutesFromNow(8).toISOString(),
       delaySeconds: 120,
       minutes: 18,
+      noSignal: null,
     },
   ],
   nextScheduled: null,

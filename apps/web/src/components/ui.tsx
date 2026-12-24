@@ -1,4 +1,5 @@
 import type { Arrival, LuasLine } from '@/lib/api';
+import { hasNoSignal } from '@/lib/arrivals';
 import { stopKind, type StatusTone } from '@/lib/format';
 import { BusIcon } from './icons';
 
@@ -15,7 +16,9 @@ export function ArrivalSource({ arrival, stale }: { arrival: Arrival; stale: boo
     ? (['Offline', 'problem'] as const)
     : live
       ? (['Live', 'live'] as const)
-      : (['Scheduled', 'scheduled'] as const);
+      : hasNoSignal(arrival)
+        ? (['No signal', 'problem'] as const)
+        : (['Scheduled', 'scheduled'] as const);
   return <span className={`text-xs font-semibold ${TONE_COLOUR[tone]}`}>{label}</span>;
 }
 

@@ -7,7 +7,7 @@ import {
   getAlertKey,
   type NewAlert,
 } from './api';
-import type { AlertRide } from './arrivals';
+import { type AlertRide, lastExpected } from './arrivals';
 import { forgetAlert, forgetAllAlerts, keepAlert, readAlerts, updateAlert } from './kept-alerts';
 
 /** "Time to leave" alerts: what this browser needs to get their notifications. */
@@ -145,8 +145,8 @@ function toBase64Url(bytes: ArrayBuffer | null): string {
 }
 
 /** When to leave for a bus or tram, in epoch milliseconds. The server works it out the same way. */
-export function leaveTime({ expectedArrival }: Arrival, walkMinutes: number): number {
-  return Date.parse(expectedArrival) - walkMinutes * 60_000;
+export function leaveTime(arrival: Arrival, walkMinutes: number): number {
+  return lastExpected(arrival) - walkMinutes * 60_000;
 }
 
 const WALK_KEY = 'dublin-transit:walk-minutes';

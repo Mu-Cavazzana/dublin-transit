@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useFavourites } from '@/hooks/use-favourites';
 import { useNow } from '@/hooks/use-now';
 import { useStopArrivals } from '@/hooks/use-stop-arrivals';
-import { canBoard, laterArrival, stillExpected } from '@/lib/arrivals';
+import { canCountOn, hasNoSignal, laterArrival, stillExpected } from '@/lib/arrivals';
 import type { FavouriteStop } from '@/lib/favourites';
 import { formatClock, formatDay, formatWhen, stopKind } from '@/lib/format';
 import { ChevronIcon, StarIcon } from './icons';
@@ -44,13 +44,15 @@ function SavedStopRow({ stop }: { stop: FavouriteStop }) {
   let when: { value: string; source: React.ReactNode } | null = null;
   if (state.status === 'ready') {
     const serverNow = now + state.clockOffsetMs;
-    const next = stillExpected(state.data.arrivals, serverNow).find(canBoard);
+    const upcoming = stillExpected(state.data.arrivals, serverNow);
+    // A bus without a live signal only when there is no other to wait for.
+    const next = upcoming.find(canCountOn) ?? upcoming.find(hasNoSignal);
     const later = laterArrival(state.data, serverNow);
     if (next) {
-      const time = formatWhen(
-        (Date.parse(next.expectedArrival) - serverNow) / 1000,
-        next.expectedArrival,
-      );
+      const seconds = (Date.parse(next.expectedArrival) - serverNow) / 1000;
+      const time = hasNoSignal(next)
+        ? { value: formatClock(next.expectedArrival), unit: '' }
+        : formatWhen(seconds, next.expectedArrival);
       detail = `${label} · ${next.route.shortName ?? next.route.id} ${next.headsign ?? ''}`.trim();
       when = {
         value: time.unit ? `${time.value} ${time.unit}` : time.value,

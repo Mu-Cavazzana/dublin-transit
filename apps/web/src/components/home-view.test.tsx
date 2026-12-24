@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REFRESH_MS } from '@/hooks/use-stop-arrivals';
 import { AREA_DELAY_MS } from '@/hooks/use-stops-in-area';
-import type { StopSummary } from '@/lib/api';
+import type { Arrival, StopArrivals, StopSummary } from '@/lib/api';
 import { readFavourites, saveFavourite } from '@/lib/favourites';
 import type { LngLat } from '@/lib/geo';
 import { HomeView } from './home-view';
@@ -89,6 +89,7 @@ function respond(url: string) {
           expectedArrival: '2026-12-21T22:52:00Z',
           delaySeconds: 180,
           minutes: 12,
+          noSignal: null,
         },
         {
           tripId: 'T2',
@@ -100,6 +101,7 @@ function respond(url: string) {
           expectedArrival: '2026-12-21T22:55:00Z',
           delaySeconds: null,
           minutes: 15,
+          noSignal: null,
         },
       ],
       nextScheduled: null,
@@ -318,6 +320,60 @@ describe('HomeView', () => {
     expect(link).toHaveTextContent('Stop 319 · E2 Harristown');
     expect(link).toHaveTextContent('12 min');
     expect(link).toHaveTextContent('Live');
+  });
+
+  describe('with a bus that has no live signal', () => {
+    /** The answer of the API, with the first bus of the list without a signal. */
+    const answer = async (url: string, keep: number) => {
+      const response = respond(url);
+      if (!url.includes('/arrivals')) return response;
+      const data = (await response.json()) as StopArrivals;
+      const lost: Arrival = {
+        ...data.arrivals[0],
+        tripId: 'T0',
+        route: { id: 'H1', shortName: 'H1', longName: null, type: 3 },
+        status: 'scheduled',
+        scheduledArrival: '2026-12-21T22:43:00Z',
+        expectedArrival: '2026-12-21T22:43:00Z',
+        delaySeconds: null,
+        noSignal: { lastSeenAt: null, delaySeconds: null },
+      };
+      return Response.json({ ...data, arrivals: [lost, ...data.arrivals.slice(0, keep)] });
+    };
+
+    it('shows the next bus to count on for a saved stop', async () => {
+      fetchMock.mockImplementation((url: string) => answer(url, 2));
+      saveFavourite(westmoreland);
+      render(<HomeView />);
+      await flush(0);
+
+      const link = screen.getByRole('link', { name: /Westmoreland Street/ });
+      expect(link).toHaveTextContent('Stop 319 · E2 Harristown');
+      expect(link).toHaveTextContent('Live');
+    });
+
+    it('says so for a saved stop without any other bus', async () => {
+      fetchMock.mockImplementation((url: string) => answer(url, 0));
+      saveFavourite(westmoreland);
+      render(<HomeView />);
+      await flush(0);
+
+      const link = screen.getByRole('link', { name: /Westmoreland Street/ });
+      expect(link).toHaveTextContent('Stop 319 · H1 Harristown');
+      expect(link).toHaveTextContent('22:43No signal');
+    });
+
+    it('says so in the preview', async () => {
+      fetchMock.mockImplementation((url: string) => answer(url, 2));
+      render(<HomeView />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show the city centre' }));
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: 'Map pin Westmoreland Street' }));
+      await flush(0);
+
+      expect(screen.getByText('No signal').closest('li')).toHaveTextContent('H122:43No signal');
+      expect(screen.getByText('Live').closest('li')).toHaveTextContent('E212 min');
+    });
   });
 
   describe('at a stop without buses for hours or days', () => {
