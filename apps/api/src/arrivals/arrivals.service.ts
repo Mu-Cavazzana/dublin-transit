@@ -1,4 +1,11 @@
-import type { Arrival, ArrivalRoute, LuasLine, StopArrivals } from '@dublin-transit/contract';
+import type {
+  Arrival,
+  ArrivalRoute,
+  ArrivalStatus,
+  LuasLine,
+  NextScheduled,
+  StopArrivals,
+} from '@dublin-transit/contract';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { tramTime } from '../luas/find-tram';
 import { type CachedForecast, LuasForecastService } from '../luas/luas-forecast.service';
@@ -14,6 +21,13 @@ import { addDays, localDateAt, serviceDayStart, toGtfsDate, type LocalDate } fro
 export const LOOKAHEAD_SECONDS = 2 * 3600;
 /** How far back to look, so buses running up to this late are still listed. */
 export const LOOKBACK_SECONDS = 2 * 3600;
+/** GTFS pickup_type where nobody can board, such as at the last stop of a trip. */
+const NO_PICKUP = 1;
+/**
+ * How many days ahead to look for the next bus when none comes in the next hours. Some stops only
+ * have school buses, which stop for the Christmas holidays.
+ */
+const NEXT_WITHIN_DAYS = 14;
 /**
  * Upper bound on scheduled rows read per service day. Buses that already left count too, so it
  * leaves room for a very busy stop: one bus every 15 seconds.
@@ -21,6 +35,24 @@ export const LOOKBACK_SECONDS = 2 * 3600;
 const MAX_CANDIDATES = 1000;
 
 const toIso = (epochSeconds: number) => new Date(epochSeconds * 1000).toISOString();
+
+/** False when the bus is canceled or will not stop here. */
+const canBoard = (status: ArrivalStatus) => status === 'realtime' || status === 'scheduled';
+
+/** The route and the destination of a bus or tram of the timetable, as the API answers them. */
+function rideOf({
+  stopHeadsign,
+  trip,
+}: {
+  stopHeadsign: string | null;
+  trip: { headsign: string | null; route: ArrivalRoute };
+}): Pick<Arrival, 'route' | 'headsign'> {
+  const { id, shortName, longName, type } = trip.route;
+  return {
+    route: { id, shortName, longName, type },
+    headsign: stopHeadsign ?? trip.headsign,
+  };
+}
 
 /**
  * The service days whose trips can fall inside the time window around now. Trips after midnight
@@ -68,6 +100,15 @@ export class ArrivalsService {
       isStation: stop.locationType === 1 || luasStop !== null,
     };
 
+    // A Luas stop has one platform per direction: either one shows both.
+    const stopIds = [
+      ...new Set([
+        stop.id,
+        ...children.map((child) => child.id),
+        ...(luasStop?.platforms.map((platform) => platform.stopId) ?? []),
+      ]),
+    ];
+
     if (luasStop) {
       const forecast = await this.luasForecasts.getForecast(luasStop.code);
       if (forecast) {
@@ -82,18 +123,11 @@ export class ArrivalsService {
           generatedAt: toIso(now),
           realtimeUpdatedAt: toIso(forecast.fetchedAt),
           arrivals: await this.luasArrivals(luasStop.line, forecast, limit, now),
+          nextScheduled:
+            forecast.trams.length === 0 ? await this.firstScheduledAfter(stopIds, now) : null,
         };
       }
     }
-
-    // A Luas stop has one platform per direction: either one shows both.
-    const stopIds = [
-      ...new Set([
-        stop.id,
-        ...children.map((child) => child.id),
-        ...(luasStop?.platforms.map((platform) => platform.stopId) ?? []),
-      ]),
-    ];
 
     const candidates = (
       await Promise.all(
@@ -103,25 +137,25 @@ export class ArrivalsService {
 
     const { tripUpdates, feedTimestamp } = await this.realtimeOf(candidates);
 
-    const arrivals = candidates
+    const expected = candidates
       .map((candidate, index) => ({
         candidate,
         prediction: predictArrival(candidate, tripUpdates[index] ?? undefined),
       }))
       .filter(({ prediction }) => prediction.expectedTime >= now)
-      .sort((a, b) => a.prediction.expectedTime - b.prediction.expectedTime)
-      .slice(0, limit)
-      .map(({ candidate, prediction }): Arrival => ({
-        tripId: candidate.tripId,
-        route: candidate.route,
-        headsign: candidate.headsign,
-        direction: null,
-        status: prediction.status,
-        scheduledArrival: toIso(candidate.scheduledTime),
-        expectedArrival: toIso(prediction.expectedTime),
-        delaySeconds: prediction.delay,
-        minutes: Math.floor((prediction.expectedTime - now) / 60),
-      }));
+      .sort((a, b) => a.prediction.expectedTime - b.prediction.expectedTime);
+
+    const arrivals = expected.slice(0, limit).map(({ candidate, prediction }): Arrival => ({
+      tripId: candidate.tripId,
+      route: candidate.route,
+      headsign: candidate.headsign,
+      direction: null,
+      status: prediction.status,
+      scheduledArrival: toIso(candidate.scheduledTime),
+      expectedArrival: toIso(prediction.expectedTime),
+      delaySeconds: prediction.delay,
+      minutes: Math.floor((prediction.expectedTime - now) / 60),
+    }));
 
     return {
       stop: stopSummary,
@@ -134,6 +168,9 @@ export class ArrivalsService {
       generatedAt: toIso(now),
       realtimeUpdatedAt: feedTimestamp === null ? null : toIso(feedTimestamp),
       arrivals,
+      nextScheduled: expected.some(({ prediction }) => canBoard(prediction.status))
+        ? null
+        : await this.firstScheduledAfter(stopIds, now + LOOKAHEAD_SECONDS),
     };
   }
 
@@ -191,6 +228,42 @@ export class ArrivalsService {
     return route ?? { id: `LUAS_${name.toUpperCase()}`, shortName: name, longName: null, type: 0 };
   }
 
+  /** The first bus or tram of the timetable after an instant, or null when none comes for days. */
+  private async firstScheduledAfter(
+    stopIds: string[],
+    after: number,
+  ): Promise<NextScheduled | null> {
+    const today = localDateAt(after);
+    let first: { time: number; next: NextScheduled } | null = null;
+    // Trips after midnight can belong to the service day before.
+    for (let day = -1; day <= NEXT_WITHIN_DAYS; day++) {
+      const date = addDays(today, day);
+      const dayStart = serviceDayStart(date);
+      // This day and the ones after it can only have later trips.
+      if (first && first.time <= dayStart) {
+        break;
+      }
+      const stopTime = await this.prisma.stopTime.findFirst({
+        where: {
+          stopId: { in: stopIds },
+          arrivalSeconds: { gt: Math.ceil(after - dayStart) },
+          pickupType: { not: NO_PICKUP },
+          trip: { serviceId: { in: await activeServiceIds(this.prisma, date) } },
+        },
+        include: { trip: { include: { route: true } } },
+        orderBy: { arrivalSeconds: 'asc' },
+      });
+      if (!stopTime) {
+        continue;
+      }
+      const time = dayStart + stopTime.arrivalSeconds;
+      if (!first || time < first.time) {
+        first = { time, next: { ...rideOf(stopTime), scheduledArrival: toIso(time) } };
+      }
+    }
+    return first?.next ?? null;
+  }
+
   /** Scheduled stops on one service day that fall inside the time window around now. */
   private async scheduledStops(stopIds: string[], date: LocalDate, now: number) {
     const serviceIds = await activeServiceIds(this.prisma, date);
@@ -205,8 +278,7 @@ export class ArrivalsService {
           gte: Math.floor(now - dayStart - LOOKBACK_SECONDS),
           lte: Math.ceil(now - dayStart + LOOKAHEAD_SECONDS),
         },
-        // 1 means that nobody can board, such as at the last stop of a trip.
-        pickupType: { not: 1 },
+        pickupType: { not: NO_PICKUP },
         trip: { serviceId: { in: serviceIds } },
       },
       include: { trip: { include: { route: true } } },
@@ -221,13 +293,7 @@ export class ArrivalsService {
       stopSequence: stopTime.stopSequence,
       scheduledTime: dayStart + stopTime.arrivalSeconds,
       serviceDate,
-      headsign: stopTime.stopHeadsign ?? stopTime.trip.headsign,
-      route: {
-        id: stopTime.trip.route.id,
-        shortName: stopTime.trip.route.shortName,
-        longName: stopTime.trip.route.longName,
-        type: stopTime.trip.route.type,
-      },
+      ...rideOf(stopTime),
     }));
   }
 }

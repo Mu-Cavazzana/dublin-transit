@@ -176,6 +176,7 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
           minutes: 14,
         },
       ],
+      nextScheduled: null,
     });
   });
 
@@ -215,6 +216,26 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
 
     const { arrivals } = response.body as StopArrivals;
     expect(arrivals.map((arrival) => arrival.tripId)).toEqual(['E2E_T1']);
+    await prisma.stopTime.update({ where: id, data: { pickupType: 0 } });
+  });
+
+  it('says when the next bus that riders can board comes, after hours without any', async () => {
+    // Friday evening: the next weekday is Monday. The first bus then ends its trip here.
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-18T20:00:00Z'));
+    const id = { tripId_stopSequence: { tripId: 'E2E_T1', stopSequence: 4 } };
+    await prisma.stopTime.update({ where: id, data: { pickupType: 1 } });
+
+    const response = await request(app.getHttpServer())
+      .get('/stops/E2E_STATION/arrivals')
+      .expect(200);
+
+    const { arrivals, nextScheduled } = response.body as StopArrivals;
+    expect(arrivals).toEqual([]);
+    expect(nextScheduled).toEqual({
+      route: { id: 'E2E_ROUTE', shortName: '46A', longName: null, type: 3 },
+      headsign: 'Dun Laoghaire',
+      scheduledArrival: '2026-12-21T10:12:00.000Z',
+    });
     await prisma.stopTime.update({ where: id, data: { pickupType: 0 } });
   });
 

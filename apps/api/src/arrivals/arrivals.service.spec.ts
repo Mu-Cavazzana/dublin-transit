@@ -26,8 +26,30 @@ const route = { id: '46A', agencyId: null, shortName: '46A', longName: null, typ
 
 interface Where {
   stopId: { in: string[] };
-  arrivalSeconds: { gte: number; lte: number };
+  arrivalSeconds: { gte: number; lte: number } | { gt: number };
   trip: { serviceId: { in: string[] } };
+}
+
+/** The rows of the timetable that a query asks for, soonest first. */
+function findStopTimes({ stopTimes }: FakeTimetable, { stopId, arrivalSeconds, trip }: Where) {
+  const inTime = (seconds: number) =>
+    'gt' in arrivalSeconds
+      ? seconds > arrivalSeconds.gt
+      : seconds >= arrivalSeconds.gte && seconds <= arrivalSeconds.lte;
+  return stopTimes
+    .filter(
+      (row) =>
+        stopId.in.includes(row.stopId) &&
+        trip.serviceId.in.includes(row.serviceId) &&
+        inTime(row.arrivalSeconds),
+    )
+    .sort((a, b) => a.arrivalSeconds - b.arrivalSeconds)
+    .map((row) => ({
+      ...row,
+      departureSeconds: row.arrivalSeconds,
+      stopHeadsign: null,
+      trip: { id: row.tripId, headsign: 'Dun Laoghaire', route },
+    }));
 }
 
 /** A PrismaService stand-in that answers the queries ArrivalsService makes from fixtures. */
@@ -72,24 +94,10 @@ function createPrisma(timetable: FakeTimetable) {
     },
     stopTime: {
       findMany: jest.fn(({ where, take }: { where: Where; take: number }) =>
-        Promise.resolve(
-          timetable.stopTimes
-            .filter(
-              (row) =>
-                where.stopId.in.includes(row.stopId) &&
-                where.trip.serviceId.in.includes(row.serviceId) &&
-                row.arrivalSeconds >= where.arrivalSeconds.gte &&
-                row.arrivalSeconds <= where.arrivalSeconds.lte,
-            )
-            .sort((a, b) => a.arrivalSeconds - b.arrivalSeconds)
-            .slice(0, take)
-            .map((row) => ({
-              ...row,
-              departureSeconds: row.arrivalSeconds,
-              stopHeadsign: null,
-              trip: { id: row.tripId, headsign: 'Dun Laoghaire', route },
-            })),
-        ),
+        Promise.resolve(findStopTimes(timetable, where).slice(0, take)),
+      ),
+      findFirst: jest.fn(({ where }: { where: Where }) =>
+        Promise.resolve(findStopTimes(timetable, where).at(0) ?? null),
       ),
     },
   };
@@ -312,6 +320,108 @@ describe('ArrivalsService', () => {
     expect(where.stopId.in).toEqual(['S1', 'S1A', 'S1B']);
   });
 
+  describe('with nothing to board in the next two hours', () => {
+    it('gives the first bus after them', async () => {
+      const { service } = createService(
+        weekdayTimetable([stopTime('LATER', hms(16, 0)), stopTime('NEXT', hms(15, 30))]),
+      );
+
+      const result = await service.getArrivals('S1', 10, now);
+
+      expect(result.arrivals).toEqual([]);
+      expect(result.nextScheduled).toEqual({
+        route: { id: '46A', shortName: '46A', longName: null, type: 3 },
+        headsign: 'Dun Laoghaire',
+        scheduledArrival: '2026-12-17T15:30:00.000Z',
+      });
+    });
+
+    it('skips the days without buses, such as Christmas Day', async () => {
+      const { service } = createService({
+        calendars: [
+          { serviceId: 'WEEKDAY', days: WEEKDAYS },
+          { serviceId: 'SATURDAY', days: ['saturday'] },
+        ],
+        exceptions: [{ serviceId: 'WEEKDAY', date: '2026-12-25', exceptionType: 2 }],
+        stopTimes: [stopTime('T1', hms(7, 0)), stopTime('T2', hms(9, 5), 'SATURDAY')],
+      });
+
+      const result = await service.getArrivals('S1', 10, epoch('2026-12-24T22:00:00Z'));
+
+      expect(result.nextScheduled?.scheduledArrival).toBe('2026-12-26T09:05:00.000Z');
+    });
+
+    it('compares the night buses of a day with the first ones of the next day', async () => {
+      const { service } = createService({
+        calendars: [
+          { serviceId: 'THURSDAY', days: ['thursday'] },
+          { serviceId: 'FRIDAY', days: ['friday'] },
+        ],
+        exceptions: [],
+        stopTimes: [
+          stopTime('NIGHT', hms(25, 30), 'THURSDAY'),
+          stopTime('EARLY', hms(0, 50), 'FRIDAY'),
+        ],
+      });
+
+      const result = await service.getArrivals('S1', 10, epoch('2026-12-17T22:00:00Z'));
+
+      expect(result.nextScheduled?.scheduledArrival).toBe('2026-12-18T00:50:00.000Z');
+    });
+
+    it('finds a night bus that belongs to the day before', async () => {
+      const { service } = createService({
+        calendars: [{ serviceId: 'THURSDAY', days: ['thursday'] }],
+        exceptions: [],
+        stopTimes: [stopTime('NIGHT', hms(28, 0), 'THURSDAY')],
+      });
+
+      const result = await service.getArrivals('S1', 10, epoch('2026-12-18T01:00:00Z'));
+
+      expect(result.nextScheduled?.scheduledArrival).toBe('2026-12-18T04:00:00.000Z');
+    });
+
+    it('looks past the buses that are canceled', async () => {
+      const { service } = createService(
+        weekdayTimetable([stopTime('CANCELED', hms(10, 10)), stopTime('NEXT', hms(13, 0))]),
+        [tripUpdate('CANCELED', { scheduleRelationship: 'CANCELED' })],
+      );
+
+      const result = await service.getArrivals('S1', 10, now);
+
+      expect(result.arrivals.map(({ status }) => status)).toEqual(['canceled']);
+      expect(result.nextScheduled?.scheduledArrival).toBe('2026-12-17T13:00:00.000Z');
+    });
+
+    it('gives nothing when no bus comes for two weeks', async () => {
+      const { service } = createService({
+        calendars: [],
+        exceptions: [{ serviceId: 'SPECIAL', date: '2027-01-02', exceptionType: 1 }],
+        stopTimes: [stopTime('T1', hms(10, 0), 'SPECIAL')],
+      });
+
+      const result = await service.getArrivals('S1', 10, now);
+
+      expect(result.nextScheduled).toBeNull();
+    });
+  });
+
+  it('gives no later bus while one is coming, even one that the limit leaves out', async () => {
+    const { service } = createService(
+      weekdayTimetable([
+        stopTime('CANCELED', hms(10, 10)),
+        stopTime('COMING', hms(10, 20)),
+        stopTime('LATER', hms(15, 0)),
+      ]),
+      [tripUpdate('CANCELED', { scheduleRelationship: 'CANCELED' })],
+    );
+
+    const result = await service.getArrivals('S1', 1, now);
+
+    expect(result.arrivals.map(({ tripId }) => tripId)).toEqual(['CANCELED']);
+    expect(result.nextScheduled).toBeNull();
+  });
+
   describe('at a Luas stop', () => {
     // S1 and S2 are the two platforms of Ranelagh.
     const luasLink = {
@@ -369,7 +479,26 @@ describe('ArrivalsService', () => {
         delaySeconds: null,
         minutes: 1,
       });
+      expect(result.nextScheduled).toBeNull();
       expect(prisma.stopTime.findMany).not.toHaveBeenCalled();
+      expect(prisma.stopTime.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('gives the first tram of the timetable when the forecast is empty', async () => {
+      const { service, prisma, luasForecasts } = createService(
+        weekdayTimetable([
+          stopTime('GONE', hms(9, 50)),
+          { ...stopTime('NEXT', hms(10, 30)), stopId: 'S2' },
+        ]),
+      );
+      prisma.luasPlatform.findUnique.mockResolvedValue(luasLink);
+      luasForecasts.getForecast.mockResolvedValue({ ...forecast, trams: [] });
+
+      const result = await service.getArrivals('S1', 10, now);
+
+      expect(result.arrivals).toEqual([]);
+      // The forecast covers less than two hours, so the next tram can be sooner than that.
+      expect(result.nextScheduled?.scheduledArrival).toBe('2026-12-17T10:30:00.000Z');
     });
 
     it('cuts the forecast at the limit', async () => {

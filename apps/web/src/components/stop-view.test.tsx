@@ -45,6 +45,7 @@ const board = (arrivals: Arrival[]): StopArrivals => ({
   generatedAt: NOW.toISOString(),
   realtimeUpdatedAt: NOW.toISOString(),
   arrivals,
+  nextScheduled: null,
 });
 
 const arrivals = [

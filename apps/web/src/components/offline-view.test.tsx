@@ -35,6 +35,7 @@ const last: StopArrivals = {
       minutes: 18,
     },
   ],
+  nextScheduled: null,
 };
 
 describe('OfflineView', () => {
