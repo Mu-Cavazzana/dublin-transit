@@ -12,9 +12,14 @@ import { type CachedForecast, LuasForecastService } from '../luas/luas-forecast.
 import { lineOf } from '../luas/luas-line';
 import { PrismaService } from '../prisma/prisma.service';
 import type { RealtimeTripUpdate } from '../realtime/gtfs-realtime-decoder';
-import { RealtimeCacheService, type TripRun } from '../realtime/realtime-cache.service';
+import {
+  type LastPrediction,
+  RealtimeCacheService,
+  type TripRun,
+} from '../realtime/realtime-cache.service';
 import { activeServiceIds } from './active-services';
 import { predictArrival } from './arrival-prediction';
+import { isListed, type KnownArrival, SIGNAL_GRACE_SECONDS, withoutLiveTime } from './live-signal';
 import { addDays, localDateAt, serviceDayStart, toGtfsDate, type LocalDate } from './service-day';
 
 /** How far ahead to look for arrivals. */
@@ -23,6 +28,8 @@ export const LOOKAHEAD_SECONDS = 2 * 3600;
 export const LOOKBACK_SECONDS = 2 * 3600;
 /** GTFS pickup_type where nobody can board, such as at the last stop of a trip. */
 const NO_PICKUP = 1;
+/** GTFS route_type of a tram. The feed never has the Luas, so its trams cannot lose a signal. */
+const TRAM = 0;
 /**
  * How many days ahead to look for the next bus when none comes in the next hours. Some stops only
  * have school buses, which stop for the Christmas holidays.
@@ -38,6 +45,9 @@ const toIso = (epochSeconds: number) => new Date(epochSeconds * 1000).toISOStrin
 
 /** False when the bus is canceled or will not stop here. */
 const canBoard = (status: ArrivalStatus) => status === 'realtime' || status === 'scheduled';
+
+/** A stop time of the timetable, on one service day. */
+type Candidate = Awaited<ReturnType<ArrivalsService['scheduledStops']>>[number];
 
 /** The route and the destination of a bus or tram of the timetable, as the API answers them. */
 function rideOf({
@@ -135,14 +145,12 @@ export class ArrivalsService {
       )
     ).flat();
 
-    const { tripUpdates, feedTimestamp } = await this.realtimeOf(candidates);
-
+    const { predictions, feedTimestamp } = await this.predict(candidates, now);
     const expected = candidates
-      .map((candidate, index) => ({
-        candidate,
-        prediction: predictArrival(candidate, tripUpdates[index] ?? undefined),
-      }))
-      .filter(({ prediction }) => prediction.expectedTime >= now)
+      .flatMap((candidate, index) => {
+        const prediction = predictions[index];
+        return prediction && isListed(prediction, now) ? [{ candidate, prediction }] : [];
+      })
       .sort((a, b) => a.prediction.expectedTime - b.prediction.expectedTime);
 
     const arrivals = expected.slice(0, limit).map(({ candidate, prediction }): Arrival => ({
@@ -154,7 +162,12 @@ export class ArrivalsService {
       scheduledArrival: toIso(candidate.scheduledTime),
       expectedArrival: toIso(prediction.expectedTime),
       delaySeconds: prediction.delay,
-      minutes: Math.floor((prediction.expectedTime - now) / 60),
+      minutes: Math.max(0, Math.floor((prediction.expectedTime - now) / 60)),
+      noSignal: prediction.noSignal && {
+        lastSeenAt:
+          prediction.noSignal.lastSeenAt === null ? null : toIso(prediction.noSignal.lastSeenAt),
+        delaySeconds: prediction.noSignal.delay,
+      },
     }));
 
     return {
@@ -168,26 +181,72 @@ export class ArrivalsService {
       generatedAt: toIso(now),
       realtimeUpdatedAt: feedTimestamp === null ? null : toIso(feedTimestamp),
       arrivals,
-      nextScheduled: expected.some(({ prediction }) => canBoard(prediction.status))
+      nextScheduled: expected.some(
+        ({ prediction: { status, noSignal } }) => canBoard(status) && noSignal === null,
+      )
         ? null
         : await this.firstScheduledAfter(stopIds, now + LOOKAHEAD_SECONDS),
     };
   }
 
+  /** What is known about each candidate, in the same order, or null for a bus that has passed. */
+  private async predict(
+    candidates: Candidate[],
+    now: number,
+  ): Promise<{ predictions: (KnownArrival | null)[]; feedTimestamp: number | null }> {
+    const { tripUpdates, lastPredictions, feedTimestamp } = await this.realtimeOf(candidates);
+    const fromFeed = candidates.map((candidate, index) =>
+      predictArrival(candidate, tripUpdates[index] ?? undefined),
+    );
+    // Without a fresh feed no bus has a signal, which says nothing about any of them.
+    const lacksSignal = ({ route }: Candidate, index: number) =>
+      feedTimestamp !== null && route.type !== TRAM && fromFeed[index].status === 'scheduled';
+    const starts = await this.tripStarts(
+      candidates.filter(lacksSignal).filter(({ scheduledTime }) => scheduledTime > now),
+    );
+
+    const predictions = candidates.map((candidate, index) => {
+      if (!lacksSignal(candidate, index)) {
+        return { ...fromFeed[index], noSignal: null };
+      }
+      const start = starts.get(candidate.tripId);
+      const isUnderway =
+        candidate.scheduledTime <= now ||
+        (start !== undefined && candidate.dayStart + start + SIGNAL_GRACE_SECONDS <= now);
+      return withoutLiveTime(candidate, lastPredictions[index] ?? null, isUnderway, now);
+    });
+    return { predictions, feedTimestamp };
+  }
+
+  /** When each trip leaves its first stop, in seconds after midnight of its service day. */
+  private async tripStarts(runs: TripRun[]): Promise<Map<string, number>> {
+    if (runs.length === 0) {
+      return new Map();
+    }
+    const starts = await this.prisma.stopTime.groupBy({
+      by: ['tripId'],
+      where: { tripId: { in: runs.map(({ tripId }) => tripId) } },
+      _min: { departureSeconds: true },
+    });
+    return new Map(starts.map(({ tripId, _min }) => [tripId, _min.departureSeconds ?? 0]));
+  }
+
   /** Realtime data for the runs. While Redis fails there is none, and the timetable applies. */
   private async realtimeOf(runs: TripRun[]): Promise<{
     tripUpdates: (RealtimeTripUpdate | null)[];
+    lastPredictions: (LastPrediction | null)[];
     feedTimestamp: number | null;
   }> {
     try {
-      const [tripUpdates, feedTimestamp] = await Promise.all([
+      const [tripUpdates, lastPredictions, feedTimestamp] = await Promise.all([
         this.realtime.getTripUpdates(runs),
+        this.realtime.getLastPredictions(runs),
         this.realtime.getFeedTimestamp(),
       ]);
-      return { tripUpdates, feedTimestamp };
+      return { tripUpdates, lastPredictions, feedTimestamp };
     } catch (error) {
       this.logger.warn(`No realtime data, using the timetable: ${(error as Error).message}`);
-      return { tripUpdates: [], feedTimestamp: null };
+      return { tripUpdates: [], lastPredictions: [], feedTimestamp: null };
     }
   }
 
@@ -213,6 +272,7 @@ export class ArrivalsService {
         expectedArrival: toIso(expectedTime),
         delaySeconds: null,
         minutes: Math.max(0, Math.floor((expectedTime - now) / 60)),
+        noSignal: null,
       }));
   }
 
@@ -293,6 +353,7 @@ export class ArrivalsService {
       stopSequence: stopTime.stopSequence,
       scheduledTime: dayStart + stopTime.arrivalSeconds,
       serviceDate,
+      dayStart,
       ...rideOf(stopTime),
     }));
   }

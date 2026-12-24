@@ -97,7 +97,8 @@ curl "http://localhost:3000/stops/8220DB000319/arrivals?limit=5"
       "scheduledArrival": "2026-12-17T10:05:00.000Z",
       "expectedArrival": "2026-12-17T10:07:00.000Z",
       "delaySeconds": 120,
-      "minutes": 7
+      "minutes": 7,
+      "noSignal": null
     }
   ],
   "nextScheduled": null
@@ -113,14 +114,26 @@ Each arrival has a `status`:
 | `canceled`  | The trip was canceled.       |
 | `skipped`   | The bus will not stop here.  |
 
+`noSignal` is set when a bus should be on its way but has no live times, so nobody knows where it
+is. Its `status` is `scheduled`, and it says what the last live time was:
+
+```json
+{
+  "status": "scheduled",
+  "expectedArrival": "2026-12-17T10:05:00.000Z",
+  "noSignal": { "lastSeenAt": "2026-12-17T09:50:00.000Z", "delaySeconds": -240 }
+}
+```
+
 How it works:
 
 - It covers the next two hours, whichever service day the trips belong to: around midnight that
   can be the day before (`24:20:00`) or the day after (`00:20:00`). A late bus stays listed until
   two hours after its scheduled time.
 - When nothing is coming in those two hours, `nextScheduled` is the first bus or tram of the
-  timetable after them, up to two weeks ahead. Buses that are canceled or will not stop here do not
-  count as coming. It has the `route`, the `headsign` and the `scheduledArrival`, as in `arrivals`:
+  timetable after them, up to two weeks ahead. Buses that are canceled, will not stop here or have
+  no signal do not count as coming. It has the `route`, the `headsign` and the
+  `scheduledArrival`, as in `arrivals`:
 
   ```json
   {
@@ -134,9 +147,16 @@ How it works:
 - When the feed has no prediction for the stop itself, the delay of the closest earlier stop on
   the same trip carries forward, as the GTFS-Realtime spec describes. A stop marked `NO_DATA` ends
   that: from there on, the timetable applies.
+- When the feed stops giving times for a bus, its last one still counts for three minutes. After
+  that, `noSignal` has when it came and how late or early the bus was. Both are `null` for a bus
+  that never had a live time and should have left its first stop more than three minutes ago, by
+  the timetable. A bus without a signal stays listed for ten minutes after its time.
+- A bus that passed the stop is not listed, even before its scheduled time: the feed then only has
+  its later stops, or its last live time said that it was about to arrive.
 - Predictions expire five minutes after the NTA generated them. If the worker stops, the NTA keeps
   sending an old feed or Redis is down, the API falls back to the timetable instead of showing old
-  predictions, and `realtimeUpdatedAt` is `null`.
+  predictions, and `realtimeUpdatedAt` is `null`. No bus has `noSignal` then: it is not about a
+  single one.
 
 ### Luas stops
 

@@ -2,7 +2,11 @@ import { Logger, NotFoundException } from '@nestjs/common';
 import type { CachedForecast, LuasForecastService } from '../luas/luas-forecast.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RealtimeTripUpdate } from '../realtime/gtfs-realtime-decoder';
-import type { RealtimeCacheService, TripRun } from '../realtime/realtime-cache.service';
+import type {
+  LastPrediction,
+  RealtimeCacheService,
+  TripRun,
+} from '../realtime/realtime-cache.service';
 import { ArrivalsService } from './arrivals.service';
 
 interface FakeStopTime {
@@ -99,6 +103,17 @@ function createPrisma(timetable: FakeTimetable) {
       findFirst: jest.fn(({ where }: { where: Where }) =>
         Promise.resolve(findStopTimes(timetable, where).at(0) ?? null),
       ),
+      // The first departure of each trip.
+      groupBy: jest.fn(({ where }: { where: { tripId: { in: string[] } } }) =>
+        Promise.resolve(
+          where.tripId.in.map((tripId) => {
+            const times = timetable.stopTimes
+              .filter((row) => row.tripId === tripId)
+              .map(({ arrivalSeconds }) => arrivalSeconds);
+            return { tripId, _min: { departureSeconds: Math.min(...times) } };
+          }),
+        ),
+      ),
     },
   };
 }
@@ -114,7 +129,11 @@ const tripUpdate = (tripId: string, update: Partial<RealtimeTripUpdate>): Realti
   ...update,
 });
 
-function createService(timetable: FakeTimetable, updates: RealtimeTripUpdate[] = []) {
+function createService(
+  timetable: FakeTimetable,
+  updates: RealtimeTripUpdate[] = [],
+  lastPredictions: LastPrediction[] = [],
+) {
   const prisma = createPrisma(timetable);
   const realtime = {
     getTripUpdates: jest.fn((runs: TripRun[]) =>
@@ -125,6 +144,13 @@ function createService(timetable: FakeTimetable, updates: RealtimeTripUpdate[] =
               (update) =>
                 update.tripId === tripId && [null, serviceDate].includes(update.startDate),
             ) ?? null,
+        ),
+      ),
+    ),
+    getLastPredictions: jest.fn((runs: TripRun[]) =>
+      Promise.resolve(
+        runs.map(
+          ({ tripId }) => lastPredictions.find(({ update }) => update.tripId === tripId) ?? null,
         ),
       ),
     ),
@@ -162,7 +188,7 @@ describe('ArrivalsService', () => {
         stopTime('ON_TIME', hms(10, 20)),
         stopTime('LATE', hms(10, 5)),
         stopTime('VERY_LATE', hms(9, 55)),
-        stopTime('GONE', hms(9, 50)),
+        stopTime('GONE', hms(9, 49)),
       ]),
       [tripUpdate('LATE', { delay: 120 }), tripUpdate('VERY_LATE', { delay: 600 })],
     );
@@ -196,6 +222,7 @@ describe('ArrivalsService', () => {
       expectedArrival: '2026-12-17T10:07:00.000Z',
       delaySeconds: 120,
       minutes: 7,
+      noSignal: null,
     });
   });
 
@@ -284,9 +311,9 @@ describe('ArrivalsService', () => {
   });
 
   it('lists the next buses of a very busy stop, however many have already left', async () => {
-    // One bus every 20 seconds for the last two hours.
+    // One bus every 18 seconds, from two hours ago until twelve minutes ago.
     const gone = Array.from({ length: 359 }, (_, index) =>
-      stopTime(`GONE${index}`, hms(8, 0) + (index + 1) * 20),
+      stopTime(`GONE${index}`, hms(8, 0) + (index + 1) * 18),
     );
     const { service } = createService(weekdayTimetable([...gone, stopTime('NEXT', hms(10, 5))]));
 
@@ -308,6 +335,118 @@ describe('ArrivalsService', () => {
     const result = await service.getArrivals('S1', 10, now);
 
     expect(result.arrivals.map((arrival) => arrival.tripId)).toEqual(['EXTRA']);
+  });
+
+  describe('without a live signal', () => {
+    /** The trip of a bus that leaves its first stop at one time and is due here at another. */
+    const trip = (tripId: string, start: number, due: number) => [
+      { ...stopTime(tripId, start), stopId: 'FIRST', stopSequence: 1 },
+      stopTime(tripId, due),
+    ];
+    const lastPrediction = (tripId: string, seenAt: string, delay: number): LastPrediction => ({
+      seenAt: epoch(seenAt),
+      update: tripUpdate(tripId, { delay }),
+    });
+
+    it('tells a bus that lost it from one that never had it and one that has not left', async () => {
+      const { service } = createService(
+        weekdayTimetable([
+          ...trip('LOST', hms(9, 30), hms(10, 5)),
+          ...trip('NEVER', hms(9, 57), hms(10, 10)),
+          ...trip('JUST_LEFT', hms(9, 58), hms(10, 15)),
+          ...trip('WAITING', hms(10, 10), hms(10, 20)),
+        ]),
+        [],
+        [lastPrediction('LOST', '2026-12-17T09:50:00Z', -240)],
+      );
+
+      const { arrivals } = await service.getArrivals('S1', 10, now);
+
+      expect(arrivals.map(({ tripId, noSignal }) => [tripId, noSignal])).toEqual([
+        ['LOST', { lastSeenAt: '2026-12-17T09:50:00.000Z', delaySeconds: -240 }],
+        ['NEVER', { lastSeenAt: null, delaySeconds: null }],
+        ['JUST_LEFT', null],
+        ['WAITING', null],
+      ]);
+      expect(arrivals[0]).toMatchObject({
+        status: 'scheduled',
+        expectedArrival: '2026-12-17T10:05:00.000Z',
+        delaySeconds: null,
+        minutes: 5,
+      });
+    });
+
+    it('trusts the last live time for a few minutes', async () => {
+      const { service } = createService(
+        weekdayTimetable(trip('T1', hms(9, 30), hms(10, 5))),
+        [],
+        [lastPrediction('T1', '2026-12-17T09:58:00Z', 120)],
+      );
+
+      const { arrivals } = await service.getArrivals('S1', 10, now);
+
+      expect(arrivals).toEqual([
+        expect.objectContaining({ status: 'realtime', delaySeconds: 120, noSignal: null }),
+      ]);
+    });
+
+    it('leaves out a bus that already passed', async () => {
+      const later = {
+        stopSequence: 11,
+        stopId: null,
+        arrival: { delay: -300, time: null },
+        departure: null,
+        scheduleRelationship: 'SCHEDULED',
+      } as const;
+      const update = tripUpdate('EARLY', { stopTimeUpdates: [later] });
+      const { service } = createService(
+        weekdayTimetable(trip('EARLY', hms(9, 30), hms(10, 3))),
+        [update],
+        [{ seenAt: now - 30, update }],
+      );
+
+      expect((await service.getArrivals('S1', 10, now)).arrivals).toEqual([]);
+    });
+
+    it('keeps it listed from its time until ten minutes later, also at its first stop', async () => {
+      const { service } = createService(weekdayTimetable([stopTime('T1', hms(10, 0))]));
+      const listAt = async (time: string) =>
+        (await service.getArrivals('S1', 10, epoch(`2026-12-17T${time}Z`))).arrivals.map(
+          ({ minutes, noSignal }) => [minutes, noSignal !== null],
+        );
+
+      expect(await listAt('09:59:59')).toEqual([[0, false]]);
+      expect(await listAt('10:00:00')).toEqual([[0, true]]);
+      expect(await listAt('10:10:00')).toEqual([[0, true]]);
+      expect(await listAt('10:10:01')).toEqual([]);
+    });
+
+    it('says nothing about a single bus while there are no live times at all', async () => {
+      const { service, realtime, prisma } = createService(
+        weekdayTimetable([...trip('T1', hms(9, 30), hms(10, 5)), stopTime('GONE', hms(9, 58))]),
+        [],
+        [lastPrediction('T1', '2026-12-17T09:50:00Z', 300)],
+      );
+      realtime.getFeedTimestamp.mockResolvedValue(null);
+
+      const { arrivals } = await service.getArrivals('S1', 10, now);
+
+      expect(arrivals).toEqual([
+        expect.objectContaining({ tripId: 'T1', status: 'scheduled', noSignal: null }),
+      ]);
+      expect(prisma.stopTime.groupBy).not.toHaveBeenCalled();
+    });
+
+    it('does not count it as coming when it looks for the next bus', async () => {
+      const { service } = createService(
+        weekdayTimetable([...trip('T1', hms(9, 30), hms(10, 5)), stopTime('NEXT', hms(13, 0))]),
+      );
+
+      const { arrivals, nextScheduled } = await service.getArrivals('S1', 10, now);
+
+      expect(arrivals.map(({ tripId }) => tripId)).toEqual(['T1']);
+      expect(nextScheduled?.scheduledArrival).toBe('2026-12-17T13:00:00.000Z');
+    });
   });
 
   it('looks at every platform of a station', async () => {
@@ -478,6 +617,7 @@ describe('ArrivalsService', () => {
         expectedArrival: '2026-12-17T10:01:45.000Z',
         delaySeconds: null,
         minutes: 1,
+        noSignal: null,
       });
       expect(result.nextScheduled).toBeNull();
       expect(prisma.stopTime.findMany).not.toHaveBeenCalled();
@@ -558,6 +698,26 @@ describe('ArrivalsService', () => {
       expect(result.arrivals.map((arrival) => arrival.tripId)).toEqual(['T1']);
       const { where } = prisma.stopTime.findMany.mock.calls[0][0];
       expect(where.stopId.in).toEqual(['S1', 'S2']);
+    });
+
+    it('does not expect a signal from the trams of the timetable', async () => {
+      const { service, prisma } = createService(weekdayTimetable([stopTime('T1', hms(10, 0))]));
+      prisma.luasPlatform.findUnique.mockResolvedValue(luasLink);
+      const [row] = await prisma.stopTime.findMany({
+        where: {
+          stopId: { in: ['S1'] },
+          arrivalSeconds: { gt: 0 },
+          trip: { serviceId: { in: ['WEEKDAY'] } },
+        },
+        take: 1,
+      });
+      const tram = { ...route, type: 0 };
+      prisma.stopTime.findMany.mockResolvedValue([{ ...row, trip: { ...row.trip, route: tram } }]);
+
+      const { arrivals } = await service.getArrivals('S1', 10, now);
+
+      expect(arrivals).toEqual([expect.objectContaining({ tripId: 'T1', noSignal: null })]);
+      expect(prisma.stopTime.groupBy).not.toHaveBeenCalled();
     });
   });
 

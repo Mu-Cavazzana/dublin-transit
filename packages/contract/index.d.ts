@@ -63,8 +63,20 @@ export interface Arrival {
   expectedArrival: string;
   /** Seconds late (positive) or early (negative), or null without realtime data. */
   delaySeconds: number | null;
-  /** Whole minutes from `generatedAt` until the expected arrival. */
+  /** Whole minutes from `generatedAt` until the expected arrival, 0 when it is over. */
   minutes: number;
+  /**
+   * Set when a bus should be on its way but has no live times, so nobody knows where it is. Its
+   * status is `scheduled`, and its times are the ones of the timetable. Null for every other one.
+   */
+  noSignal: NoSignal | null;
+}
+
+/** What the last live time of a bus said, before it lost its signal. Both null if it had none. */
+export interface NoSignal {
+  lastSeenAt: string | null;
+  /** Seconds late (positive) or early (negative) then. */
+  delaySeconds: number | null;
 }
 
 /** A bus or tram of the timetable, too far ahead to be in `arrivals`. */
