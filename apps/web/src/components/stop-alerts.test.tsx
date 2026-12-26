@@ -21,6 +21,7 @@ const bus = (shortName: string, minutes: number, overrides: Partial<Arrival> = {
   expectedArrival: at(minutes),
   delaySeconds: 0,
   minutes,
+  noSignal: null,
   ...overrides,
 });
 
@@ -216,6 +217,29 @@ describe('time to leave alerts on the page of a stop', () => {
     arrivals = [bus('46A', 12, { expectedArrival: at(5), delaySeconds: -420 })];
     await settle(REFRESH_MS);
     expect(nextBus()).toHaveTextContent('Time to leave');
+  });
+
+  it('keeps the alert of a bus that loses its live signal, but takes no new ones', async () => {
+    await renderStop();
+    await click(/^Remind me when to leave for the 46A/);
+    await click('Remind me');
+
+    // The server goes by the last known delay too.
+    const lost = (delaySeconds: number) => ({
+      status: 'scheduled' as const,
+      delaySeconds: null,
+      noSignal: { lastSeenAt: at(-4), delaySeconds },
+    });
+    arrivals = [bus('46A', 12, lost(180)), bus('145', 20, lost(0))];
+    await settle(REFRESH_MS);
+    const box = screen.getByRole('region', { name: 'No live signal' });
+    expect(within(box).getAllByRole('button')).toHaveLength(1);
+    await click(/^Leave at 22:50 for the 46A/);
+
+    expect(sheet()).toHaveTextContent('Arrives at 22:52 · No live signal · was 3 min late');
+    await click('Cancel alert');
+    expect(canceled).toEqual(['alert-1']);
+    expect(within(box).queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('changes the walk of an alert', async () => {

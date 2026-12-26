@@ -4,7 +4,7 @@ import { useState } from 'react';
 import type { Reminder } from '@/components/arrival-times';
 import { leaveTime } from '@/lib/alerts';
 import type { Arrival, StopArrivals } from '@/lib/api';
-import { type AlertRide, findRide, rideOf } from '@/lib/arrivals';
+import { type AlertRide, findRide, hasNoSignal, rideOf } from '@/lib/arrivals';
 import { formatLeave } from '@/lib/format';
 import type { KeptAlert } from '@/lib/kept-alerts';
 import { useAlerts } from './use-alerts';
@@ -39,8 +39,9 @@ export function useReminders(
     const ride = rideOf(arrival, stop.id);
     const alert = alertOf(arrival);
     const isLate = Date.parse(arrival.expectedArrival) - serverNow < SHORTEST_NOTICE_MS;
-    // Without a connection a new alert has no way to the server.
-    if (!ride || (!alert && (isLate || stale))) return undefined;
+    // Without a connection a new alert has no way to the server, and without a live signal the
+    // server does not know when to send it.
+    if (!ride || (!alert && (isLate || stale || hasNoSignal(arrival)))) return undefined;
     return {
       label: alert ? formatLeave(leaveTime(arrival, alert.walkMinutes), serverNow) : null,
       onOpen: () => setOpenRide(ride),

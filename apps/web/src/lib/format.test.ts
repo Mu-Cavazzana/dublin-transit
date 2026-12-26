@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { Arrival } from './api';
 import {
   describeStatus,
+  explainNoSignal,
   formatAge,
   formatClock,
   formatCountdown,
   formatDay,
+  formatDue,
   formatLeave,
   formatWhen,
   isNormalService,
@@ -22,6 +24,7 @@ const arrival = (overrides: Partial<Arrival>): Arrival => ({
   expectedArrival: '2026-12-21T10:02:00.000Z',
   delaySeconds: 120,
   minutes: 2,
+  noSignal: null,
   ...overrides,
 });
 
@@ -95,6 +98,24 @@ describe('describeStatus', () => {
     [{ delaySeconds: 20 }, 'Live · on time', 'live'],
     [{ delaySeconds: null, scheduledArrival: null }, 'Live', 'live'],
     [{ status: 'scheduled', delaySeconds: null }, 'Scheduled', 'scheduled'],
+    [
+      {
+        status: 'scheduled',
+        delaySeconds: null,
+        noSignal: { lastSeenAt: null, delaySeconds: null },
+      },
+      'No live signal',
+      'problem',
+    ],
+    [
+      {
+        status: 'scheduled',
+        delaySeconds: null,
+        noSignal: { lastSeenAt: '2026-12-21T09:50:00.000Z', delaySeconds: 120 },
+      },
+      'No live signal · was 2 min late',
+      'problem',
+    ],
     [{ status: 'canceled' }, 'Cancelled', 'problem'],
     [{ status: 'skipped' }, 'Not stopping here', 'problem'],
   ] as const)('%o → %s', (overrides, label, tone) => {
@@ -108,6 +129,55 @@ describe('describeStatus', () => {
     ['a cancelled bus', { status: 'canceled' }, 'Cancelled', 'problem'],
   ] as const)('does not call old data live: %s', (_label, overrides, label, tone) => {
     expect(describeStatus(arrival(overrides), true)).toEqual({ label, tone });
+  });
+});
+
+describe('explainNoSignal', () => {
+  // 08:00 in the timetable.
+  const due = '2026-12-28T08:00:00.000Z';
+  const explain = (time: string, noSignal: Arrival['noSignal']) => {
+    const now = Date.parse(`2026-12-28T${time}Z`);
+    const { known, doubt } = explainNoSignal(
+      arrival({ status: 'scheduled', expectedArrival: due, delaySeconds: null, noSignal }),
+      now,
+    );
+    return doubt ? `${known} ${doubt}` : known;
+  };
+  const seen = (time: string, delaySeconds: number) => ({
+    lastSeenAt: `2026-12-28T${time}.000Z`,
+    delaySeconds,
+  });
+
+  it.each([
+    ['07:49:00', seen('07:45:00', -600), 'Last signal 4 min ago: 10 min early, so around 07:50.'],
+    [
+      '07:51:00',
+      seen('07:45:00', -600),
+      'Last signal 6 min ago: 10 min early. It may have already passed.',
+    ],
+    ['08:02:00', seen('07:59:00', 300), 'Last signal 3 min ago: 5 min late, so around 08:05.'],
+    ['07:55:00', seen('07:50:00', 10), 'Last signal 5 min ago: on time.'],
+    [
+      '08:05:00',
+      seen('07:53:00', 0),
+      'Last signal 12 min ago: on time. It may have passed, or it is not running.',
+    ],
+    [
+      '07:55:00',
+      { lastSeenAt: null, delaySeconds: null },
+      'It should be on its way, but it is sending no signal. It may not come.',
+    ],
+  ])('at %s, for %o → %s', (time, noSignal, expected) => {
+    expect(explain(time, noSignal)).toBe(expected);
+  });
+});
+
+describe('formatDue', () => {
+  it('gives the time of the timetable, then how long ago that was', () => {
+    const due = '2026-12-28T08:00:00.000Z';
+
+    expect(formatDue(120, due)).toEqual({ value: '08:00', unit: 'timetable' });
+    expect(formatDue(-300, due)).toEqual({ value: '08:00', unit: '5 min ago' });
   });
 });
 

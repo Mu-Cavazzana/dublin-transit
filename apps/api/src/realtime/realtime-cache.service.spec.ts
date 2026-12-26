@@ -3,6 +3,9 @@ import type { RealtimeTripUpdate } from './gtfs-realtime-decoder';
 import {
   CACHE_TTL_SECONDS,
   FEED_TIMESTAMP_KEY,
+  LAST_PREDICTION_PREFIX,
+  LAST_PREDICTION_TTL_SECONDS,
+  type LastPrediction,
   RealtimeCacheService,
   TRIP_UPDATES_KEY,
 } from './realtime-cache.service';
@@ -38,6 +41,7 @@ function createRedis(execResult: [Error | null, unknown][] | null = []) {
   const redis = {
     multi: () => transaction,
     hmget: jest.fn(),
+    mget: jest.fn(),
     get: jest.fn(),
   };
   return { redis, commands, service: new RealtimeCacheService(redis as unknown as Redis) };
@@ -67,8 +71,46 @@ describe('RealtimeCacheService', () => {
         ['hset', TRIP_UPDATES_KEY, { 'T1|20261217': JSON.stringify(tripUpdate('T1')) }],
         ['expire', TRIP_UPDATES_KEY, CACHE_TTL_SECONDS],
         ['set', FEED_TIMESTAMP_KEY, now, 'EX', CACHE_TTL_SECONDS],
+        [
+          'set',
+          `${LAST_PREDICTION_PREFIX}T1|20261217`,
+          JSON.stringify({ seenAt: now, update: tripUpdate('T1') }),
+          'EX',
+          LAST_PREDICTION_TTL_SECONDS,
+        ],
       ]);
     });
+
+    it.each([
+      ['a canceled trip', { scheduleRelationship: 'CANCELED' }],
+      ['a trip without times', { stopTimeUpdates: [] }],
+      [
+        'a trip whose stops have no data',
+        {
+          stopTimeUpdates: [
+            {
+              stopSequence: 1,
+              stopId: 'S1',
+              arrival: null,
+              departure: null,
+              scheduleRelationship: 'NO_DATA',
+            },
+          ],
+        },
+      ],
+    ] as const)(
+      'does not put %s in the place of its last prediction',
+      async (_label, overrides) => {
+        const { service, commands } = createRedis();
+        const update = { ...tripUpdate('T1'), ...overrides } as RealtimeTripUpdate;
+
+        await service.saveFeed({ timestamp: now, tripUpdates: [update] });
+
+        expect(commands.filter(([command]) => command === 'set')).toEqual([
+          ['set', FEED_TIMESTAMP_KEY, now, 'EX', CACHE_TTL_SECONDS],
+        ]);
+      },
+    );
 
     it('keeps the updates of a trip that runs on two service days apart', async () => {
       const { service, commands } = createRedis();
@@ -191,6 +233,47 @@ describe('RealtimeCacheService', () => {
 
       expect(await service.getTripUpdates([])).toEqual([]);
       expect(redis.hmget).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getLastPredictions', () => {
+    const T1 = { tripId: 'T1', serviceDate: '20261217' };
+    const T2 = { tripId: 'T2', serviceDate: '20261217' };
+    const seen = (update: RealtimeTripUpdate): LastPrediction => ({ seenAt: 1000, update });
+    /** Answers from keys with these predictions. */
+    const store = (...predictions: LastPrediction[]) => {
+      const { service, redis } = createRedis();
+      const values = new Map(
+        predictions.map((prediction) => [
+          `${LAST_PREDICTION_PREFIX}${prediction.update.tripId}|${prediction.update.startDate ?? ''}`,
+          JSON.stringify(prediction),
+        ]),
+      );
+      redis.mget.mockImplementation((...keys: string[]) =>
+        Promise.resolve(keys.map((key) => values.get(key) ?? null)),
+      );
+      return service;
+    };
+
+    it('returns the last prediction of each run, or null when it never had one', async () => {
+      const service = store(seen(tripUpdate('T1')), seen(tripUpdate('T2', '20261216')));
+
+      expect(await service.getLastPredictions([T2, T1])).toEqual([null, seen(tripUpdate('T1'))]);
+    });
+
+    it('uses one that names no service day, unless there is one for the day', async () => {
+      const undated = seen(tripUpdate('T1', null));
+      const dated = seen(tripUpdate('T1'));
+
+      expect(await store(undated).getLastPredictions([T1])).toEqual([undated]);
+      expect(await store(undated, dated).getLastPredictions([T1])).toEqual([dated]);
+    });
+
+    it('skips Redis when no trips are asked for', async () => {
+      const { service, redis } = createRedis();
+
+      expect(await service.getLastPredictions([])).toEqual([]);
+      expect(redis.mget).not.toHaveBeenCalled();
     });
   });
 

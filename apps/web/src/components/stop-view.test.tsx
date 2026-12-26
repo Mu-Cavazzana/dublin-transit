@@ -29,6 +29,7 @@ const arrival = (overrides: Partial<Arrival>): Arrival => ({
   expectedArrival: at(3, 57),
   delaySeconds: 117,
   minutes: 3,
+  noSignal: null,
   ...overrides,
 });
 
@@ -135,6 +136,92 @@ describe('StopView', () => {
     expect(rows[0]).toHaveTextContent('11min');
     expect(rows[1]).toHaveTextContent('Cancelled');
     expect(rows[1]).toHaveTextContent('22:59');
+  });
+
+  describe('with buses that have no live signal', () => {
+    /** Due in some minutes by the timetable. Its last live time was five minutes ago, or never. */
+    const lost = (shortName: string, minutes: number, delaySeconds: number | null = null) =>
+      arrival({
+        tripId: `${shortName}-${minutes}`,
+        route: { id: `R${shortName}`, shortName, longName: null, type: 3 },
+        headsign: `${shortName} terminus`,
+        status: 'scheduled',
+        scheduledArrival: at(minutes),
+        expectedArrival: at(minutes),
+        delaySeconds: null,
+        noSignal: { lastSeenAt: delaySeconds === null ? null : at(-5), delaySeconds },
+      });
+    const box = () => screen.getByRole('region', { name: 'No live signal' });
+    const show = async (...list: Arrival[]) => {
+      fetchMock.mockImplementation(async () =>
+        Response.json({ ...board(list), generatedAt: new Date().toISOString() }),
+      );
+      await renderStop();
+    };
+
+    it('says what is known about them, above the next bus to count on', async () => {
+      await show(lost('4', 2, -600), lost('7', 3), arrival({}), lost('19', 21, 120));
+
+      const [early, never, ...others] = within(box()).getAllByRole('listitem');
+      expect(others).toEqual([]);
+      expect(early).toHaveTextContent('4 terminus');
+      expect(early).toHaveTextContent('22:42timetable');
+      expect(early).toHaveTextContent('Last signal 5 min ago: 10 min early.');
+      expect(early).toHaveTextContent('It may have already passed.');
+      expect(never).toHaveTextContent('It should be on its way, but it is sending no signal.');
+      expect(within(box()).queryByRole('button')).not.toBeInTheDocument();
+
+      const next = screen.getByRole('region', { name: /Next: 46A/ });
+      expect(box().compareDocumentPosition(next)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      // The ones after it stay in the list.
+      const row = screen.getByText('19 terminus').closest('li');
+      expect(row).toHaveTextContent('No live signal · was 2 min late');
+      expect(row).toHaveTextContent('23:01timetable');
+    });
+
+    it('keeps them for ten minutes after their time', async () => {
+      await show(lost('4', 1), arrival({ expectedArrival: at(30) }));
+
+      await wait(6 * 60_000);
+      expect(box()).toHaveTextContent('22:415 min ago');
+
+      await wait(5 * 60_000);
+      expect(screen.queryByRole('region', { name: 'No live signal' })).not.toBeInTheDocument();
+    });
+
+    it('does not promise another bus when they are the only ones', async () => {
+      const answer = { ...board([lost('4', 2)]), nextScheduled: onSaturday };
+      fetchMock.mockResolvedValue(Response.json(answer));
+      await renderStop();
+
+      expect(box()).toHaveTextContent('4 terminus');
+      expect(screen.queryByRole('region', { name: /^Next:/ })).not.toBeInTheDocument();
+      expect(
+        screen.getByText('No other buses or trams in the next two hours.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('group', { name: 'Next scheduled' })).toHaveTextContent('Sat 26 Dec');
+    });
+
+    it('warns once about the whole page when there are no live times at all', async () => {
+      const timetable = arrival({ status: 'scheduled', delaySeconds: null });
+      fetchMock.mockResolvedValue(
+        Response.json({ ...board([timetable]), realtimeUpdatedAt: null }),
+      );
+      await renderStop();
+
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'No live times right now. The times below are from the timetable.',
+      );
+      expect(screen.queryByRole('region', { name: 'No live signal' })).not.toBeInTheDocument();
+    });
+
+    it('takes the arrivals that version 1.1 kept for normal ones', async () => {
+      const kept = arrival({ status: 'scheduled', delaySeconds: null });
+      Reflect.deleteProperty(kept, 'noSignal');
+      await show(kept);
+
+      expect(screen.getByRole('region', { name: /Next: 46A/ })).toHaveTextContent('Scheduled');
+    });
   });
 
   it('credits the data and links to the details', async () => {

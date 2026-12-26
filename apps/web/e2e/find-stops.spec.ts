@@ -8,11 +8,10 @@ test('finds a stop by its name and shows its next buses', async ({ page }) => {
 
   await expect(page.getByRole('heading', { name: 'Westmoreland Street' })).toBeVisible();
   await expect(page).toHaveTitle('Westmoreland Street · Dublin Transit');
-  const busTo = (destination: string) =>
-    page.getByRole('listitem').filter({ hasText: destination }).first();
-  await expect(busTo('Dun Laoghaire')).toContainText(/46A.*Live · 3 min late/);
-  await expect(busTo('Ballinteer')).toContainText(/16.*Scheduled/);
-  await expect(busTo('Ballywaltrim')).toContainText(/145.*Cancelled/);
+  const bus = (text: RegExp) => page.getByRole('listitem').filter({ hasText: text }).first();
+  await expect(bus(/46A.*Dun Laoghaire.*Live · 3 min late/)).toBeVisible();
+  await expect(bus(/16.*Ballinteer.*Scheduled/)).toBeVisible();
+  await expect(bus(/145.*Ballywaltrim.*Cancelled/)).toBeVisible();
 });
 
 test('shows only the buses of one line', async ({ page }) => {

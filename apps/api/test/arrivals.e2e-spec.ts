@@ -9,6 +9,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import type { RealtimeFeed } from '../src/realtime/gtfs-realtime-decoder';
 import {
   FEED_TIMESTAMP_KEY,
+  LAST_PREDICTION_PREFIX,
   RealtimeCacheService,
   TRIP_UPDATES_KEY,
 } from '../src/realtime/realtime-cache.service';
@@ -52,7 +53,8 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
     await prisma.agency.deleteMany({ where: { id: { startsWith: 'E2E_' } } });
     await prisma.stop.deleteMany({ where: { id: { startsWith: 'E2E_' } } });
     await prisma.calendar.deleteMany({ where: { serviceId: { startsWith: 'E2E_' } } });
-    await redis.del(TRIP_UPDATES_KEY, FEED_TIMESTAMP_KEY);
+    const lastPredictions = await redis.keys(`${LAST_PREDICTION_PREFIX}*`);
+    await redis.del(TRIP_UPDATES_KEY, FEED_TIMESTAMP_KEY, ...lastPredictions);
   }
 
   beforeAll(async () => {
@@ -85,6 +87,7 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
           lon: -6.26,
           parentStation: 'E2E_STATION',
         },
+        { id: 'E2E_FIRST', name: 'Where T1 starts', lat: 53.34, lon: -6.26 },
       ],
     });
     await prisma.calendar.create({
@@ -111,6 +114,7 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
     });
     await prisma.stopTime.createMany({
       data: [
+        { tripId: 'E2E_T1', stopSequence: 1, stopId: 'E2E_FIRST', arrival: hms(9, 50) },
         { tripId: 'E2E_T1', stopSequence: 4, stopId: 'E2E_PLATFORM', arrival: hms(10, 10) },
         { tripId: 'E2E_T2', stopSequence: 4, stopId: 'E2E_PLATFORM', arrival: hms(10, 12) },
       ].map(({ arrival, ...row }) => ({
@@ -163,6 +167,7 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
           expectedArrival: '2026-12-17T10:12:00.000Z',
           delaySeconds: null,
           minutes: 12,
+          noSignal: null,
         },
         {
           tripId: 'E2E_T1',
@@ -174,10 +179,31 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
           expectedArrival: '2026-12-17T10:14:00.000Z',
           delaySeconds: 240,
           minutes: 14,
+          noSignal: null,
         },
       ],
       nextScheduled: null,
     });
+  });
+
+  it('says what is known about a bus that lost its live signal', async () => {
+    const later = NOW + 5 * 60_000;
+    jest.spyOn(Date, 'now').mockReturnValue(later);
+    await app.get(RealtimeCacheService).saveFeed({ timestamp: later / 1000, tripUpdates: [] });
+
+    const response = await request(app.getHttpServer())
+      .get('/stops/E2E_PLATFORM/arrivals')
+      .expect(200);
+
+    const { arrivals } = response.body as StopArrivals;
+    expect(arrivals[0]).toMatchObject({
+      tripId: 'E2E_T1',
+      status: 'scheduled',
+      expectedArrival: '2026-12-17T10:10:00.000Z',
+      noSignal: { lastSeenAt: '2026-12-17T09:59:30.000Z', delaySeconds: 240 },
+    });
+    // The other one has not left its first stop.
+    expect(arrivals[1]).toMatchObject({ tripId: 'E2E_T2', status: 'scheduled', noSignal: null });
   });
 
   it('tells a platform from a station', async () => {
@@ -253,7 +279,7 @@ describe('GET /stops/:id/arrivals (e2e)', () => {
       endDate: new Date(endDate),
     });
     const trips = [
-      { id: 'E2E_LEFT', serviceId: 'E2E_CURRENT', time: hms(9, 59) },
+      { id: 'E2E_LEFT', serviceId: 'E2E_CURRENT', time: hms(9, 49) },
       { id: 'E2E_NEXT', serviceId: 'E2E_CURRENT', time: hms(10, 1), stopHeadsign: 'City Centre' },
       { id: 'E2E_LAST_IN_WINDOW', serviceId: 'E2E_CURRENT', time: hms(12, 0) },
       { id: 'E2E_PAST_WINDOW', serviceId: 'E2E_CURRENT', time: hms(12, 1) },

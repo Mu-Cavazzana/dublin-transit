@@ -8,8 +8,9 @@ import { useReminders } from '@/hooks/use-reminders';
 import { LIST_COUNT } from '@/hooks/use-stop-arrivals';
 import { type Arrival, arrivalKey, type LuasDirection, type StopArrivals } from '@/lib/api';
 import {
-  canBoard,
+  canCountOn,
   emptyMessage,
+  hasNoSignal,
   laterArrival,
   lineOf,
   linesOf,
@@ -17,7 +18,7 @@ import {
 } from '@/lib/arrivals';
 import { DIRECTION_NAMES, formatAge, isNormalService } from '@/lib/format';
 import { AlertSheet } from './alert-sheet';
-import { ArrivalRow, LaterArrival, NextArrival, type Reminder } from './arrival-times';
+import { ArrivalRow, LaterArrival, NextArrival, NoSignalBox, type Reminder } from './arrival-times';
 import { DataCredits } from './data-credits';
 import { BackIcon } from './icons';
 import { LineFilter } from './line-filter';
@@ -29,7 +30,8 @@ const STOP_ZOOM = 16;
 
 /**
  * The arrivals of a stop under a small map, counting down every second. Each bus or tram can have
- * a "time to leave" alert. Where many lines stop, the user can choose to see only one.
+ * a "time to leave" alert. Where many lines stop, the user can choose to see only one. The next one
+ * is the first that riders can count on, after a warning about the ones before it.
  */
 export function ArrivalsBoard({
   data,
@@ -54,14 +56,18 @@ export function ArrivalsBoard({
   const shown = upcoming
     .filter((arrival) => line === null || lineOf(arrival) === line)
     .slice(0, line === null ? LIST_COUNT : undefined);
-  const next = shown.find(canBoard);
-  const rest = shown.filter((arrival) => arrival !== next);
+  const next = shown.find(canCountOn);
+  const lost = shown.slice(0, next && shown.indexOf(next)).filter(hasNoSignal);
+  const rest = shown.filter((arrival) => arrival !== next && !lost.includes(arrival));
   const { stop, luas } = data;
   usePageTitle(stop.name);
   const { reminderOf, open, close } = useReminders(data, { arrivals: upcoming, serverNow, stale });
   // A live Luas forecast splits the trams by direction; the timetable fallback does not.
   const byDirection = luas?.source === 'forecast';
-  const empty = emptyMessage(luas, stale, line);
+  const empty =
+    lost.length > 0
+      ? `No other ${line ?? 'buses or trams'} in the next two hours.`
+      : emptyMessage(luas, stale, line);
   const later = laterArrival(data, serverNow);
   const nothingComing = (
     <div className="flex flex-col gap-3.5 rounded-2xl bg-surface p-4">
@@ -71,6 +77,8 @@ export function ArrivalsBoard({
       )}
     </div>
   );
+  // Without any live times, a warning about each bus would say nothing about that bus.
+  const noLiveTimes = !stale && luas === null && data.realtimeUpdatedAt === null;
   // This component renders every second: the same array keeps the map from drawing again.
   const mapStops = useMemo(() => [{ ...stop, luas }], [stop, luas]);
   const updated = (
@@ -120,6 +128,17 @@ export function ArrivalsBoard({
 
         {(lines.length > 1 || line !== null) && (
           <LineFilter lines={lines} chosen={line} onChoose={setLine} />
+        )}
+
+        {noLiveTimes && upcoming.length > 0 && (
+          <p role="status" className="rounded-2xl bg-surface px-4 py-3.5 text-[15px]">
+            <strong className="font-semibold">No live times right now.</strong> The times below are
+            from the timetable.
+          </p>
+        )}
+
+        {lost.length > 0 && (
+          <NoSignalBox arrivals={lost} serverNow={serverNow} reminderOf={reminderOf} />
         )}
 
         {byDirection ? (

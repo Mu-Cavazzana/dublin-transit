@@ -1,4 +1,5 @@
 import type { Arrival, LuasDirection, LuasLine } from './api';
+import { hasNoSignal, lastExpected } from './arrivals';
 
 /** Under this many seconds away, an arrival shows as "Due". */
 export const DUE_SECONDS = 60;
@@ -24,6 +25,14 @@ export function formatWhen(seconds: number, expectedIso: string): { value: strin
     return { value: formatClock(expectedIso), unit: '' };
   }
   return { value: String(Math.floor(seconds / 60)), unit: 'min' };
+}
+
+/**
+ * The time of a bus without a live signal. It has no countdown, as nobody knows when it comes: only
+ * its time in the timetable, or how long ago that was.
+ */
+export function formatDue(seconds: number, dueIso: string): { value: string; unit: string } {
+  return { value: formatClock(dueIso), unit: seconds > 0 ? 'timetable' : formatAge(-seconds) };
 }
 
 /** A clock time in Dublin, such as "22:59". */
@@ -66,6 +75,13 @@ export function formatLeave(leaveAt: number, now: number): string {
     : 'Time to leave';
 }
 
+/** "2 min late", "1 min early" or "on time". */
+function formatDelay(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  if (minutes === 0) return 'on time';
+  return `${Math.abs(minutes)} min ${minutes > 0 ? 'late' : 'early'}`;
+}
+
 export type StatusTone = 'live' | 'scheduled' | 'problem';
 
 /**
@@ -81,8 +97,14 @@ export function describeStatus(
       return { label: 'Cancelled', tone: 'problem' };
     case 'skipped':
       return { label: 'Not stopping here', tone: 'problem' };
-    case 'scheduled':
-      return { label: 'Scheduled', tone: 'scheduled' };
+    case 'scheduled': {
+      if (!hasNoSignal(arrival)) {
+        return { label: 'Scheduled', tone: 'scheduled' };
+      }
+      const delay = arrival.noSignal?.delaySeconds ?? null;
+      const was = delay === null ? '' : ` · was ${formatDelay(delay)}`;
+      return { label: `No live signal${was}`, tone: 'problem' };
+    }
     case 'realtime': {
       const source = stale ? 'Last known' : 'Live';
       const tone = stale ? 'scheduled' : 'live';
@@ -90,14 +112,40 @@ export function describeStatus(
       if (arrival.delaySeconds === null) {
         return { label: source, tone };
       }
-      const minutes = Math.round(arrival.delaySeconds / 60);
-      if (minutes === 0) {
-        return { label: `${source} · on time`, tone };
-      }
-      const late = minutes > 0;
-      return { label: `${source} · ${Math.abs(minutes)} min ${late ? 'late' : 'early'}`, tone };
+      return { label: `${source} · ${formatDelay(arrival.delaySeconds)}`, tone };
     }
   }
+}
+
+/**
+ * What is known about a bus without a live signal, and what may have happened to it, if there is
+ * something to say. `now` is in epoch milliseconds.
+ */
+export function explainNoSignal(
+  arrival: Arrival,
+  now: number,
+): { known: string; doubt: string | null } {
+  const { lastSeenAt = null, delaySeconds = null } = arrival.noSignal ?? {};
+  if (lastSeenAt === null || delaySeconds === null) {
+    return {
+      known: 'It should be on its way, but it is sending no signal.',
+      doubt: 'It may not come.',
+    };
+  }
+  const delay = formatDelay(delaySeconds);
+  const last = `Last signal ${formatAge((now - Date.parse(lastSeenAt)) / 1000)}: ${delay}`;
+  const expected = lastExpected(arrival);
+  if (expected > now) {
+    const around = `, so around ${formatClock(new Date(expected).toISOString())}`;
+    return { known: `${last}${delay === 'on time' ? '' : around}.`, doubt: null };
+  }
+  return {
+    known: `${last}.`,
+    doubt:
+      Date.parse(arrival.expectedArrival) > now
+        ? 'It may have already passed.'
+        : 'It may have passed, or it is not running.',
+  };
 }
 
 /** "12 s ago", "3 min ago", "5 h ago", "2 days ago". */
