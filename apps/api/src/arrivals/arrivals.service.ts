@@ -24,6 +24,7 @@ import {
   type KnownArrival,
   NO_DELAY_SECONDS,
   NO_SIGNAL_LISTED_SECONDS,
+  repeatsTimetable,
   withoutLiveTime,
 } from './live-signal';
 import { addDays, localDateAt, serviceDayStart, toGtfsDate, type LocalDate } from './service-day';
@@ -205,21 +206,30 @@ export class ArrivalsService {
       predictArrival(candidate, tripUpdates[index] ?? undefined),
     );
     // Without a fresh feed no bus has a signal, which says nothing about any of them.
-    const lacksSignal = ({ route }: Candidate, index: number) =>
-      feedTimestamp !== null && route.type !== TRAM && fromFeed[index].status === 'scheduled';
+    if (feedTimestamp === null) {
+      return {
+        predictions: fromFeed.map((known) => ({ ...known, noSignal: null })),
+        feedTimestamp,
+      };
+    }
     // Only a bus that had a delay can still be listed after this.
     const oldest = now - NO_SIGNAL_LISTED_SECONDS - NO_DELAY_SECONDS;
     const starts = await this.tripStarts(
-      candidates.filter(lacksSignal).filter(({ scheduledTime }) => scheduledTime >= oldest),
+      candidates.filter(
+        ({ route, scheduledTime }) => route.type !== TRAM && scheduledTime >= oldest,
+      ),
     );
 
-    const predictions = candidates.map((candidate, index) => {
-      if (!lacksSignal(candidate, index)) {
-        return { ...fromFeed[index], noSignal: null };
-      }
+    const predictions = candidates.map((candidate, index): KnownArrival | null => {
+      const known = { ...fromFeed[index], noSignal: null };
       const start = starts.get(candidate.tripId);
       const startsAt = start === undefined ? null : candidate.dayStart + start;
-      return withoutLiveTime(candidate, lastPredictions[index] ?? null, startsAt, now);
+      if (known.status === 'scheduled' && candidate.route.type !== TRAM) {
+        return withoutLiveTime(candidate, lastPredictions[index] ?? null, startsAt, now);
+      }
+      return known.status === 'realtime' && repeatsTimetable(known.delay, now, startsAt)
+        ? { ...known, status: 'scheduled', expectedTime: candidate.scheduledTime, delay: null }
+        : known;
     });
     return { predictions, feedTimestamp };
   }

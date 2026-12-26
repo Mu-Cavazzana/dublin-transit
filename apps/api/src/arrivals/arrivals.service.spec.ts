@@ -376,6 +376,35 @@ describe('ArrivalsService', () => {
       });
     });
 
+    it('takes a bus for a live one once it left, or has a delay', async () => {
+      const { service } = createService(
+        weekdayTimetable([
+          ...trip('ON_TIME', hms(9, 30), hms(10, 5)),
+          ...trip('JUST_LEFT', hms(9, 58), hms(10, 10)),
+          ...trip('WAITING', hms(10, 10), hms(10, 20)),
+          ...trip('WAITING_LATE', hms(10, 10), hms(10, 25)),
+        ]),
+        [
+          tripUpdate('ON_TIME', { delay: 0 }),
+          tripUpdate('JUST_LEFT', { delay: 0 }),
+          tripUpdate('WAITING', { delay: 0 }),
+          tripUpdate('WAITING_LATE', { delay: 300 }),
+        ],
+      );
+
+      const { arrivals } = await service.getArrivals('S1', 10, now);
+
+      expect(
+        arrivals.map(({ tripId, status, delaySeconds }) => [tripId, status, delaySeconds]),
+      ).toEqual([
+        ['ON_TIME', 'realtime', 0],
+        ['JUST_LEFT', 'scheduled', null],
+        ['WAITING', 'scheduled', null],
+        ['WAITING_LATE', 'realtime', 300],
+      ]);
+      expect(arrivals.every(({ noSignal }) => noSignal === null)).toBe(true);
+    });
+
     it('does not say that a bus was on time when the feed only repeated the timetable', async () => {
       const { service } = createService(
         weekdayTimetable([

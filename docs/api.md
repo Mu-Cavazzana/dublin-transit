@@ -152,7 +152,8 @@ How it works:
   that never had a live time and should have left its first stop more than three minutes ago, by
   the timetable. A bus without a signal stays listed for ten minutes after its time.
 - The feed has every bus as on time from an hour before its trip starts, and drops it some two
-  minutes after the start unless it really left. Without a delay, that does not count as a signal.
+  minutes after the start unless it really left. Without a delay, that does not count as a signal,
+  and the bus is `scheduled` until three minutes after the start.
 - A bus that passed the stop is not listed, even before its scheduled time: the feed then only has
   its later stops, or its last live time said that it was about to arrive.
 - Predictions expire five minutes after the NTA generated them. If the worker stops, the NTA keeps

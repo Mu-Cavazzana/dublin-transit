@@ -81,6 +81,9 @@ describe('withoutLiveTime', () => {
       neverSeen.noSignal,
     );
 
+    // Until then it is a bus of the timetable, not a live one.
+    expect(withoutLiveTime(stop, seen(seenAt, 0), START, seenAt + 30)).toEqual(scheduled);
+
     // With a delay, or later on, it did have one.
     expect(withoutLiveTime(stop, seen(seenAt, 60), START, later)?.noSignal).toEqual({
       lastSeenAt: seenAt,

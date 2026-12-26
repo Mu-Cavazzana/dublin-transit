@@ -29,7 +29,11 @@ function hasOnlyLaterStops({ stopTimeUpdates }: RealtimeTripUpdate, stop: Schedu
  * True for a prediction that only repeats the timetable. The feed has every bus as on time from an
  * hour before its trip starts, and drops it some two minutes after that unless it really left.
  */
-function repeatsTimetable(delay: number | null, seenAt: number, startsAt: number | null): boolean {
+export function repeatsTimetable(
+  delay: number | null,
+  seenAt: number,
+  startsAt: number | null,
+): boolean {
   return (
     Math.abs(delay ?? 0) < NO_DELAY_SECONDS &&
     startsAt !== null &&
@@ -65,10 +69,11 @@ export function withoutLiveTime(
     return { ...prediction, noSignal: null };
   }
   if (last && prediction?.status === 'realtime') {
+    const isLive = !repeatsTimetable(prediction.delay, last.seenAt, startsAt);
     if (now - last.seenAt <= SIGNAL_GRACE_SECONDS) {
-      return { ...prediction, noSignal: null };
+      return isLive ? { ...prediction, noSignal: null } : scheduled;
     }
-    if (isUnderway && !repeatsTimetable(prediction.delay, last.seenAt, startsAt)) {
+    if (isUnderway && isLive) {
       // Did its last live time still count when it was due?
       const arrived = prediction.expectedTime <= last.seenAt + SIGNAL_GRACE_SECONDS;
       return arrived
