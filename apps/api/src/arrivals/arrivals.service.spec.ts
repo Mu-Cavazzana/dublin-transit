@@ -376,6 +376,27 @@ describe('ArrivalsService', () => {
       });
     });
 
+    it('does not say that a bus was on time when the feed only repeated the timetable', async () => {
+      const { service } = createService(
+        weekdayTimetable([
+          ...trip('NOT_LEFT', hms(9, 50), hms(9, 58)),
+          ...trip('ON_TIME', hms(9, 30), hms(10, 5)),
+        ]),
+        [],
+        [
+          lastPrediction('NOT_LEFT', '2026-12-17T09:52:00Z', 0),
+          lastPrediction('ON_TIME', '2026-12-17T09:52:00Z', 0),
+        ],
+      );
+
+      const { arrivals } = await service.getArrivals('S1', 10, now);
+
+      expect(arrivals.map(({ tripId, noSignal }) => [tripId, noSignal])).toEqual([
+        ['NOT_LEFT', { lastSeenAt: null, delaySeconds: null }],
+        ['ON_TIME', { lastSeenAt: '2026-12-17T09:52:00.000Z', delaySeconds: 0 }],
+      ]);
+    });
+
     it('trusts the last live time for a few minutes', async () => {
       const { service } = createService(
         weekdayTimetable(trip('T1', hms(9, 30), hms(10, 5))),

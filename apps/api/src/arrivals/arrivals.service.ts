@@ -19,7 +19,13 @@ import {
 } from '../realtime/realtime-cache.service';
 import { activeServiceIds } from './active-services';
 import { predictArrival } from './arrival-prediction';
-import { isListed, type KnownArrival, SIGNAL_GRACE_SECONDS, withoutLiveTime } from './live-signal';
+import {
+  isListed,
+  type KnownArrival,
+  NO_DELAY_SECONDS,
+  NO_SIGNAL_LISTED_SECONDS,
+  withoutLiveTime,
+} from './live-signal';
 import { addDays, localDateAt, serviceDayStart, toGtfsDate, type LocalDate } from './service-day';
 
 /** How far ahead to look for arrivals. */
@@ -201,8 +207,10 @@ export class ArrivalsService {
     // Without a fresh feed no bus has a signal, which says nothing about any of them.
     const lacksSignal = ({ route }: Candidate, index: number) =>
       feedTimestamp !== null && route.type !== TRAM && fromFeed[index].status === 'scheduled';
+    // Only a bus that had a delay can still be listed after this.
+    const oldest = now - NO_SIGNAL_LISTED_SECONDS - NO_DELAY_SECONDS;
     const starts = await this.tripStarts(
-      candidates.filter(lacksSignal).filter(({ scheduledTime }) => scheduledTime > now),
+      candidates.filter(lacksSignal).filter(({ scheduledTime }) => scheduledTime >= oldest),
     );
 
     const predictions = candidates.map((candidate, index) => {
@@ -210,10 +218,8 @@ export class ArrivalsService {
         return { ...fromFeed[index], noSignal: null };
       }
       const start = starts.get(candidate.tripId);
-      const isUnderway =
-        candidate.scheduledTime <= now ||
-        (start !== undefined && candidate.dayStart + start + SIGNAL_GRACE_SECONDS <= now);
-      return withoutLiveTime(candidate, lastPredictions[index] ?? null, isUnderway, now);
+      const startsAt = start === undefined ? null : candidate.dayStart + start;
+      return withoutLiveTime(candidate, lastPredictions[index] ?? null, startsAt, now);
     });
     return { predictions, feedTimestamp };
   }

@@ -13,6 +13,8 @@ const minutes = (count: number) => count * 60;
 /** The fifth stop of a trip, due at 08:00. */
 const DUE = Date.parse('2026-12-28T08:00:00Z') / 1000;
 const stop = { stopSequence: 5, stopId: 'S5', scheduledTime: DUE };
+/** When the trip leaves its first stop. */
+const START = DUE - minutes(35);
 
 const stopUpdate = (overrides: Partial<RealtimeStopTimeUpdate>): RealtimeStopTimeUpdate => ({
   stopSequence: 5,
@@ -47,19 +49,46 @@ const scheduled: KnownArrival = {
   delay: null,
   noSignal: null,
 };
+const neverSeen: KnownArrival = { ...scheduled, noSignal: { lastSeenAt: null, delay: null } };
 
 describe('withoutLiveTime', () => {
   it('only has the timetable for a trip that has not started', () => {
-    expect(withoutLiveTime(stop, null, false, DUE - minutes(40))).toEqual(scheduled);
+    expect(withoutLiveTime(stop, null, START, DUE - minutes(40))).toEqual(scheduled);
     // The feed can have it for a while before it starts.
     const last = seen(DUE - minutes(50), minutes(2));
-    expect(withoutLiveTime(stop, last, false, DUE - minutes(40))).toEqual(scheduled);
+    expect(withoutLiveTime(stop, last, START, DUE - minutes(40))).toEqual(scheduled);
   });
 
-  it('warns about a trip that should be on its way and never had a live time', () => {
-    expect(withoutLiveTime(stop, null, true, DUE - minutes(5))).toEqual({
-      ...scheduled,
-      noSignal: { lastSeenAt: null, delay: null },
+  it('warns three minutes after the start about a trip that never had a live time', () => {
+    const late = START + SIGNAL_GRACE_SECONDS;
+
+    expect(withoutLiveTime(stop, null, START, late - 1)).toEqual(scheduled);
+    expect(withoutLiveTime(stop, null, START, late)).toEqual(neverSeen);
+    expect(withoutLiveTime(stop, null, null, DUE - 1)).toEqual(scheduled);
+    expect(withoutLiveTime(stop, null, null, DUE)).toEqual(neverSeen);
+  });
+
+  it('does not take the timetable, which the feed repeats until the start, for a signal', () => {
+    // The feed drops the bus two minutes after its trip should have started.
+    const seenAt = START + minutes(2);
+    const later = START + minutes(6);
+
+    expect(withoutLiveTime(stop, seen(seenAt, 0), START, later)).toEqual(neverSeen);
+    expect(withoutLiveTime(stop, seen(seenAt, -30), START, later)).toEqual(neverSeen);
+    // It did not pass this stop either, however close to the first one.
+    const near = { ...stop, scheduledTime: START + minutes(1) };
+    expect(withoutLiveTime(near, seen(seenAt, 0), START, later)?.noSignal).toEqual(
+      neverSeen.noSignal,
+    );
+
+    // With a delay, or later on, it did have one.
+    expect(withoutLiveTime(stop, seen(seenAt, 60), START, later)?.noSignal).toEqual({
+      lastSeenAt: seenAt,
+      delay: 60,
+    });
+    expect(withoutLiveTime(stop, seen(later, 0), START, later + minutes(4))?.noSignal).toEqual({
+      lastSeenAt: later,
+      delay: 0,
     });
   });
 
@@ -67,13 +96,13 @@ describe('withoutLiveTime', () => {
     const seenAt = DUE - minutes(20);
     const last = seen(seenAt, minutes(5));
 
-    expect(withoutLiveTime(stop, last, true, seenAt + SIGNAL_GRACE_SECONDS)).toEqual({
+    expect(withoutLiveTime(stop, last, START, seenAt + SIGNAL_GRACE_SECONDS)).toEqual({
       status: 'realtime',
       expectedTime: DUE + minutes(5),
       delay: minutes(5),
       noSignal: null,
     });
-    expect(withoutLiveTime(stop, last, true, seenAt + SIGNAL_GRACE_SECONDS + 1)).toEqual({
+    expect(withoutLiveTime(stop, last, START, seenAt + SIGNAL_GRACE_SECONDS + 1)).toEqual({
       ...scheduled,
       noSignal: { lastSeenAt: seenAt, delay: minutes(5) },
     });
@@ -82,7 +111,7 @@ describe('withoutLiveTime', () => {
   it('carries the last delay from an earlier stop', () => {
     const last = seen(DUE - minutes(20), minutes(-4), { stopSequence: 3 });
 
-    expect(withoutLiveTime(stop, last, true, DUE - minutes(10))?.noSignal).toEqual({
+    expect(withoutLiveTime(stop, last, START, DUE - minutes(10))?.noSignal).toEqual({
       lastSeenAt: DUE - minutes(20),
       delay: minutes(-4),
     });
@@ -91,18 +120,19 @@ describe('withoutLiveTime', () => {
   it('knows that a bus with live times only for later stops has passed', () => {
     const last = seen(DUE - minutes(1), minutes(-6), { stopSequence: 6 });
 
-    expect(withoutLiveTime(stop, last, true, DUE - minutes(1))).toBeNull();
+    expect(withoutLiveTime(stop, last, START, DUE - minutes(1))).toBeNull();
     // Not yet at its first stop: the feed may leave out where it is waiting.
-    expect(withoutLiveTime(stop, last, false, DUE - minutes(1))).toEqual(scheduled);
+    const soon = DUE - minutes(3);
+    expect(withoutLiveTime(stop, last, soon, DUE - minutes(1))).toEqual(scheduled);
   });
 
   it('takes a bus that was about to arrive when its live times ended for one that did', () => {
     // Early, and near the end of its trip: due at 07:52, last seen at 07:50.
     const last = seen(DUE - minutes(10), minutes(-8));
 
-    const soon = withoutLiveTime(stop, last, true, DUE - minutes(9));
+    const soon = withoutLiveTime(stop, last, START, DUE - minutes(9));
     expect(soon).toMatchObject({ status: 'realtime', expectedTime: DUE - minutes(8) });
-    expect(withoutLiveTime(stop, last, true, DUE - minutes(6))).toBeNull();
+    expect(withoutLiveTime(stop, last, START, DUE - minutes(6))).toBeNull();
   });
 
   it('still knows that the bus will not stop here', () => {
@@ -111,7 +141,7 @@ describe('withoutLiveTime', () => {
       scheduleRelationship: 'SKIPPED',
     });
 
-    expect(withoutLiveTime(stop, last, true, DUE - minutes(5))).toEqual({
+    expect(withoutLiveTime(stop, last, START, DUE - minutes(5))).toEqual({
       ...scheduled,
       status: 'skipped',
     });
@@ -120,7 +150,7 @@ describe('withoutLiveTime', () => {
   it('has no last delay when the live times had nothing for this stop', () => {
     const last = seen(DUE - minutes(30), 0, { arrival: null, scheduleRelationship: 'NO_DATA' });
 
-    expect(withoutLiveTime(stop, last, true, DUE - minutes(5))?.noSignal).toEqual({
+    expect(withoutLiveTime(stop, last, START, DUE - minutes(5))?.noSignal).toEqual({
       lastSeenAt: null,
       delay: null,
     });

@@ -151,6 +151,8 @@ How it works:
   that, `noSignal` has when it came and how late or early the bus was. Both are `null` for a bus
   that never had a live time and should have left its first stop more than three minutes ago, by
   the timetable. A bus without a signal stays listed for ten minutes after its time.
+- The feed has every bus as on time from an hour before its trip starts, and drops it some two
+  minutes after the start unless it really left. Without a delay, that does not count as a signal.
 - A bus that passed the stop is not listed, even before its scheduled time: the feed then only has
   its later stops, or its last live time said that it was about to arrive.
 - Predictions expire five minutes after the NTA generated them. If the worker stops, the NTA keeps

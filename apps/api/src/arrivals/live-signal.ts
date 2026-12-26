@@ -6,6 +6,8 @@ import { type ArrivalPrediction, predictArrival, type ScheduledStop } from './ar
 export const SIGNAL_GRACE_SECONDS = 3 * 60;
 /** For how long a bus without a signal stays listed after its time: it may only be late. */
 export const NO_SIGNAL_LISTED_SECONDS = 10 * 60;
+/** Under this, a delay is what the feed says of a bus that it does not follow yet. */
+export const NO_DELAY_SECONDS = 60;
 
 /** A prediction that also says when nobody knows where the bus is. */
 export interface KnownArrival extends ArrivalPrediction {
@@ -24,15 +26,30 @@ function hasOnlyLaterStops({ stopTimeUpdates }: RealtimeTripUpdate, stop: Schedu
 }
 
 /**
+ * True for a prediction that only repeats the timetable. The feed has every bus as on time from an
+ * hour before its trip starts, and drops it some two minutes after that unless it really left.
+ */
+function repeatsTimetable(delay: number | null, seenAt: number, startsAt: number | null): boolean {
+  return (
+    Math.abs(delay ?? 0) < NO_DELAY_SECONDS &&
+    startsAt !== null &&
+    seenAt <= startsAt + SIGNAL_GRACE_SECONDS
+  );
+}
+
+/**
  * What is known about a bus that the feed has no time for at this stop, or null when it already
- * passed. `last` is its last prediction, and `isUnderway` says that it should be on its way by now.
+ * passed. `last` is its last prediction, and `startsAt` is when its trip leaves the first stop by
+ * the timetable, or null when that is not known.
  */
 export function withoutLiveTime(
   stop: ScheduledStop,
   last: LastPrediction | null,
-  isUnderway: boolean,
+  startsAt: number | null,
   now: number,
 ): KnownArrival | null {
+  const isUnderway =
+    stop.scheduledTime <= now || (startsAt !== null && startsAt + SIGNAL_GRACE_SECONDS <= now);
   const scheduled: KnownArrival = {
     status: 'scheduled',
     expectedTime: stop.scheduledTime,
@@ -51,7 +68,7 @@ export function withoutLiveTime(
     if (now - last.seenAt <= SIGNAL_GRACE_SECONDS) {
       return { ...prediction, noSignal: null };
     }
-    if (isUnderway) {
+    if (isUnderway && !repeatsTimetable(prediction.delay, last.seenAt, startsAt)) {
       // Did its last live time still count when it was due?
       const arrived = prediction.expectedTime <= last.seenAt + SIGNAL_GRACE_SECONDS;
       return arrived
